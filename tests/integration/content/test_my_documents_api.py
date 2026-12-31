@@ -195,3 +195,15 @@ async def test_no_database_connection_is_held_while_the_file_arrives(client, cam
 
     assert upload(client, campus["ada"], pdf()).status_code == 201
     assert held_open and not any(held_open)
+
+
+@pytest.mark.asyncio
+async def test_a_student_cant_hold_many_uploads_open_at_once(client, campus, monkeypatch):
+    for _ in range(4):  # each finished upload gives its place back
+        assert upload(client, campus["ada"], pdf()).status_code == 201
+    assert not my_documents._in_flight
+    monkeypatch.setattr(my_documents, "_MAX_IN_FLIGHT", 0)
+
+    limited = upload(client, campus["ada"], pdf())
+
+    assert (limited.status_code, limited.json()["error"]["code"]) == (429, "RATE_LIMITED")

@@ -6,6 +6,10 @@ caller's own personal documents, so anything else is a 404.
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from fastapi.responses import JSONResponse
 
@@ -18,7 +22,7 @@ from app.bootstrap.container import build_container, shared_auth_throttle
 from app.core.authorization import Permission
 from app.core.config import settings
 from app.core.dependencies import release_connection
-from app.core.exceptions import error_body, error_response, public_message
+from app.core.exceptions import RateLimitedError, error_body, error_response, public_message
 
 router = APIRouter(prefix="/my-documents", tags=["my-documents"])
 upload_service = build_container().get(StudentDocumentUploadService)
@@ -32,6 +36,24 @@ _CONTRACT_CODES = {
     "OBJECT_STORAGE_FAILURE": (500, "INTERNAL_ERROR"),
     "UPLOAD_FAILED": (500, "INTERNAL_ERROR"),
 }
+
+
+# Bodies held at once per student in this process: each costs memory and disk.
+_MAX_IN_FLIGHT = 3
+_in_flight: Counter[str] = Counter()
+
+
+@contextmanager
+def _one_of_the_students_uploads(user_id: str) -> Iterator[None]:
+    if _in_flight[user_id] >= _MAX_IN_FLIGHT:
+        raise RateLimitedError(5)
+    _in_flight[user_id] += 1
+    try:
+        yield
+    finally:
+        _in_flight[user_id] -= 1
+        if not _in_flight[user_id]:
+            del _in_flight[user_id]
 
 
 def _request_id(request: Request) -> str | None:
@@ -74,19 +96,20 @@ async def upload_my_document(
     context = caller.context
     await throttle.document_upload(context.user_id)  # before the body is read
     try:
-        async with received_upload(
-            request,
-            max_bytes=settings.max_upload_bytes,
-            timeout_seconds=settings.upload_read_timeout_seconds,
-        ) as body:
-            result = await upload_service.upload(
-                tenant_id=context.tenant_id,
-                user_id=context.user_id,
-                user_email=f"{context.user_id}@build.internal",
-                file_name=file_name,
-                idempotency_key=idempotency_key,
-                body=body,
-            )
+        with _one_of_the_students_uploads(context.user_id):
+            async with received_upload(
+                request,
+                max_bytes=settings.max_upload_bytes,
+                timeout_seconds=settings.upload_read_timeout_seconds,
+            ) as body:
+                result = await upload_service.upload(
+                    tenant_id=context.tenant_id,
+                    user_id=context.user_id,
+                    user_email=f"{context.user_id}@build.internal",
+                    file_name=file_name,
+                    idempotency_key=idempotency_key,
+                    body=body,
+                )
     except UploadError as exc:
         return _refused(request, exc)
     status_code = status.HTTP_201_CREATED if result.created else status.HTTP_200_OK
