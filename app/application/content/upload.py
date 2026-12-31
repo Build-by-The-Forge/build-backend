@@ -274,6 +274,18 @@ async def resolve_managed_key(uow: object, asset: ContentAsset, bucket: str) -> 
     return managed_storage_key(asset, bucket, blob)
 
 
+async def store_object(storage: ObjectStorage, storage_key: str, body: UploadedBody, mime_type: str) -> None:
+    body.file.seek(0)
+    try:
+        await storage.put(storage_key, body.file, content_type=mime_type, expected_sha256=body.sha256)
+    except (ObjectStorageUnavailableError, ObjectIntegrityError) as exc:
+        if getattr(exc, "is_retryable", False):
+            raise UploadStorageUnavailableError("object storage is unavailable; retry later") from exc
+        raise UploadError("the upload changed while it was stored", code="UPLOAD_INTEGRITY") from exc
+    except ObjectStorageError as exc:
+        raise UploadError("object storage failed", code="OBJECT_STORAGE_FAILURE") from exc
+
+
 class ContentAssetUploadService:
     def __init__(
         self,
@@ -319,7 +331,7 @@ class ContentAssetUploadService:
         if same_content is not None:
             raise DuplicateContentError(same_content.id)
 
-        await self._store(storage, storage_key, body, mime_type)
+        await store_object(storage, storage_key, body, mime_type)
 
         asset = ContentAsset.create(
             source_id=source_id,
@@ -410,7 +422,7 @@ class ContentAssetUploadService:
         if same_content is not None:
             raise DuplicateContentError(same_content.id)
 
-        await self._store(storage, storage_key, body, mime_type)
+        await store_object(storage, storage_key, body, mime_type)
 
         child = parent.create_version(
             file_name=name,
@@ -531,23 +543,12 @@ class ContentAssetUploadService:
         except ObjectNotFoundError:
             # The row exists but its object does not: heal it from the
             # identical bytes (same key, same SHA-256).
-            await self._store(storage, storage_key, body, existing.mime_type)
+            await store_object(storage, storage_key, body, existing.mime_type)
         except ObjectStorageUnavailableError as exc:
             raise UploadStorageUnavailableError("object storage is unavailable; retry later") from exc
         except ObjectStorageError as exc:
             raise UploadError("object storage failed", code="OBJECT_STORAGE_FAILURE") from exc
         return UploadResult(existing, created=False)
-
-    async def _store(self, storage: ObjectStorage, storage_key: str, body: UploadedBody, mime_type: str) -> None:
-        body.file.seek(0)
-        try:
-            await storage.put(storage_key, body.file, content_type=mime_type, expected_sha256=body.sha256)
-        except (ObjectStorageUnavailableError, ObjectIntegrityError) as exc:
-            if getattr(exc, "is_retryable", False):
-                raise UploadStorageUnavailableError("object storage is unavailable; retry later") from exc
-            raise UploadError("the upload changed while it was stored", code="UPLOAD_INTEGRITY") from exc
-        except ObjectStorageError as exc:
-            raise UploadError("object storage failed", code="OBJECT_STORAGE_FAILURE") from exc
 
     async def _asset_by_id(self, asset_id: str) -> ContentAsset | None:
         async with self._uow_factory() as uow:
