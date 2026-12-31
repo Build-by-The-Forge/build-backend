@@ -6,7 +6,7 @@ on:
   # Weekly: new advisories appear without any commit. Scheduled runs execute
   # the audit jobs only (the test jobs skip them).
   schedule:
-    - cron: '23 5 * * 1'
+    - cron: '23 5 * * *'
   workflow_dispatch:
 
 # A newer push to a pull request replaces the run still going for the older one.
