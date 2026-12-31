@@ -85,6 +85,10 @@ class SqlAlchemyContentAssetRepository(ContentAssetRepository):
                 ContentAssetModel.content_sha256 == clean_sha,
                 ContentAssetModel.tenant_id == tenant_id,
             )
+        # Shared material only: a match on a student's document would tell the
+        # caller that somebody holds that file, and several may hold it. These
+        # are the rows uq_content_assets_tenant_hash keeps unique.
+        stmt = stmt.where(ContentAssetModel.ownership_class != "personal", ContentAssetModel.status != "deleted")
         res = await self._session.execute(stmt)
         model = res.scalar_one_or_none()
         return content_asset_model_to_domain(model) if model else None
