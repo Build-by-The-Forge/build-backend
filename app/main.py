@@ -120,6 +120,7 @@ app.add_middleware(
     route_limits=[
         RouteBodyLimit("POST", r"/content/sources/[^/]+/assets/upload", settings.max_upload_bytes),
         RouteBodyLimit("POST", r"/content/assets/[^/]+/versions/upload", settings.max_upload_bytes),
+        RouteBodyLimit("POST", r"/content/my-documents", settings.max_upload_bytes),
     ],
 )
 app.include_router(health_router)
