@@ -22,6 +22,12 @@ from pg_smoke.test_migration_0030 import _world
 pytestmark = [pytest.mark.asyncio(loop_scope="session"), pytest.mark.real_scanning]
 
 
+@pytest.fixture(autouse=True)
+def a_bucket(monkeypatch):
+    """A managed key needs a configured bucket, as any deployment has."""
+    monkeypatch.setattr(worker.settings, "object_storage_bucket", "build-documents")
+
+
 class FakeScanner:
     def __init__(self, clean: bool = True, fails: bool = False) -> None:
         self.clean, self.fails, self.scanned = clean, fails, []

@@ -1,0 +1,50 @@
+"""A student's upload, whose bytes live in a shared blob, is scanned and
+released from quarantine like any other document."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select, update
+
+import app.worker as worker
+from app.db.session import SessionLocal
+from app.infrastructure.content.clamav import Verdict
+from app.infrastructure.db.models.content import ContentAssetModel, ContentScanModel
+from tests.integration.content.test_classification import world
+from tests.integration.content.test_student_upload import pdf, send, service
+from tests.integration.content.uploads import InMemoryStorage
+
+pytestmark = pytest.mark.real_scanning
+
+
+class Scanner:
+    def __init__(self, clean: bool) -> None:
+        self.clean, self.scanned = clean, []
+
+    async def scan(self, data: bytes) -> Verdict:
+        self.scanned.append(data)
+        return Verdict(self.clean, None if self.clean else "Eicar-Test-Signature", "ClamAV 1.4.1", "27450")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("clean", "expected"), [(True, ("uploaded", "accepted")), (False, ("rejected", "rejected"))])
+async def test_a_students_upload_reaches_a_scan_verdict(monkeypatch, clean, expected):
+    w, storage, data, scanner = await world(), InMemoryStorage(), pdf(), Scanner(clean)
+    monkeypatch.setattr(worker.settings, "object_storage_bucket", "build-documents")
+    asset_id = (await send(service(storage), w, data)).asset.id
+    async with SessionLocal() as session, session.begin():  # only this scan is due
+        await session.execute(
+            update(ContentScanModel)
+            .where(ContentScanModel.asset_id != asset_id, ContentScanModel.verdict == "pending")
+            .values(next_attempt_at=datetime.now(timezone.utc) + timedelta(days=1), lease_until=None)
+        )
+    monkeypatch.setattr(worker, "_scanner", lambda: scanner)
+    monkeypatch.setattr(worker, "_scan_storage", lambda: storage)
+
+    await worker.run_scan_pass()
+
+    async with SessionLocal() as session:
+        status = await session.scalar(select(ContentAssetModel.ingestion_status).where(ContentAssetModel.id == asset_id))
+        verdict = await session.scalar(select(ContentScanModel.verdict).where(ContentScanModel.asset_id == asset_id))
+    assert scanner.scanned == [data]
+    assert (status, verdict) == expected
