@@ -114,6 +114,12 @@ class ContentReadPort(Protocol):
         offset: int,
     ) -> tuple[list[ContentAsset], int]: ...
 
+    async def list_own_documents(self, reader: Reader, *, limit: int, offset: int) -> tuple[list[ContentAsset], int]:
+        """The reader's own personal documents, newest first, then by id."""
+        ...
+
+    async def get_own_document(self, reader: Reader, asset_id: str) -> ContentAsset | None: ...
+
     async def list_jobs(
         self,
         reader: Reader,
@@ -158,6 +164,15 @@ class ContentReadService:
             return await port.list_assets(
                 reader, source_id=source_id, status=status, ingestion_status=ingestion_status, limit=limit, offset=offset
             )
+
+    async def list_own_documents(self, reader: Reader, *, limit: int = 50, offset: int = 0) -> tuple[list[ContentAsset], int]:
+        async with self._port_factory() as port:
+            return await port.list_own_documents(reader, limit=limit, offset=offset)
+
+    async def get_own_document(self, reader: Reader, asset_id: str) -> ContentAsset | None:
+        """None for anything that isn't the reader's own, whatever the reason."""
+        async with self._port_factory() as port:
+            return await port.get_own_document(reader, asset_id)
 
     async def list_jobs(
         self,
