@@ -71,3 +71,17 @@ async def test_a_students_source_takes_only_their_own_documents(owner):
 
     with pytest.raises(ClientSafeError):
         await insert(document(w, "private_source", **ownership))
+
+
+@pytest.mark.asyncio
+async def test_the_own_copy_lookup_never_returns_another_students_document():
+    w = await world()
+    asset = document(w, "private_source", ownership_class="personal", owner_user_id=w["student"])
+    await insert(asset)
+
+    async with SessionLocal() as session:
+        async with ContentUnitOfWork(session) as uow:
+            mine = await uow.assets.get_personal_asset_by_hash(asset.content_sha256, w["tenant"], w["student"])
+            theirs = await uow.assets.get_personal_asset_by_hash(asset.content_sha256, w["tenant"], w["operator"])
+
+    assert (mine.id, theirs) == (asset.id, None)

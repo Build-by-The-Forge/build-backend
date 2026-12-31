@@ -99,6 +99,19 @@ class SqlAlchemyContentAssetRepository(ContentAssetRepository):
         model = res.scalar_one_or_none()
         return content_asset_model_to_domain(model) if model else None
 
+    async def get_personal_asset_by_hash(self, content_sha256: str, tenant_id: str, owner_user_id: str) -> ContentAsset | None:
+        """This student's own document with these bytes, never anyone else's.
+        ux_content_assets_personal_hash keeps it to one."""
+        statement = select(ContentAssetModel).where(
+            ContentAssetModel.tenant_id == tenant_id,
+            ContentAssetModel.owner_user_id == owner_user_id,
+            ContentAssetModel.content_sha256 == content_sha256.strip().lower(),
+            ContentAssetModel.ownership_class == "personal",
+            ContentAssetModel.status != "deleted",
+        )
+        model = (await self._session.execute(statement)).scalar_one_or_none()
+        return content_asset_model_to_domain(model) if model else None
+
     async def list_assets_by_source(self, source_id: str, limit: int = 50, offset: int = 0) -> tuple[list[ContentAsset], int]:
         base = select(ContentAssetModel).where(ContentAssetModel.source_id == source_id)
         count_stmt = select(func.count()).select_from(base.subquery())
