@@ -71,10 +71,18 @@ class DocumentFacts:
     ingestion_status: str
     published: bool
     reviewed_for_students: bool
+    # Set when the document sits in a student's personal source.
+    source_owner_user_id: str | None = None
 
 
 def may_read(document: DocumentFacts, reader: Reader) -> bool:
     if document.status in UNREADABLE_STATUSES:
+        return False
+    if document.source_owner_user_id is not None and (
+        document.ownership_class != "personal" or document.owner_user_id != document.source_owner_user_id
+    ):
+        # In a student's personal source but not recorded as theirs: misfiled,
+        # so nobody reads it.
         return False
     if document.tenant_id is None:
         return reader.manages_shared

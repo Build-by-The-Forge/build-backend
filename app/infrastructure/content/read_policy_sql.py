@@ -25,6 +25,7 @@ from app.infrastructure.db.models.content import (
     ContentIngestionJobModel,
     ContentPublicationModel,
     ContentRightsAssertionModel,
+    ContentSourceModel,
 )
 
 
@@ -72,6 +73,23 @@ def _reviewed_for_students() -> ColumnElement[bool]:
     )
 
 
+def _misfiled() -> ColumnElement[bool]:
+    # In a student's personal source but not recorded as that student's.
+    return (
+        select(ContentSourceModel.id)
+        .where(
+            ContentSourceModel.id == ContentAssetModel.source_id,
+            ContentSourceModel.owner_user_id.is_not(None),
+            or_(
+                ContentAssetModel.ownership_class != "personal",
+                ContentAssetModel.owner_user_id.is_(None),
+                ContentAssetModel.owner_user_id != ContentSourceModel.owner_user_id,
+            ),
+        )
+        .exists()
+    )
+
+
 def readable(reader: Reader) -> ColumnElement[bool]:
     """``may_read`` for every row of ``content_assets``, in the same order."""
     staff = true() if reader.manages_shared else false()
@@ -87,6 +105,7 @@ def readable(reader: Reader) -> ColumnElement[bool]:
     other_class = and_(ContentAssetModel.ownership_class.not_in(("personal", "institutional")), staff)
     return and_(
         ContentAssetModel.status.not_in(sorted(UNREADABLE_STATUSES)),
+        ~_misfiled(),
         or_(
             and_(ContentAssetModel.tenant_id.is_(None), staff),
             and_(in_tenant, or_(personal, institutional, other_class)),
