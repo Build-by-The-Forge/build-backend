@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.domain.content.asset import ContentAsset
 
@@ -39,6 +39,12 @@ class Document(BaseModel):
     publication: Publication = Publication()
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("created_at", "updated_at")
+    @classmethod
+    def stated_in_utc(cls, value: datetime) -> datetime:
+        """Times are stored as UTC; a driver may hand one back without saying so."""
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
     @classmethod
     def from_domain(cls, asset: ContentAsset) -> Document:
