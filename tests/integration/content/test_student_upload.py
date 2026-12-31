@@ -164,7 +164,14 @@ async def test_the_same_bytes_again_name_the_students_own_document():
 
 @pytest.mark.asyncio
 async def test_two_students_with_one_file_each_get_their_own_document_and_share_its_blob():
-    w, storage, data = await world(), InMemoryStorage(), pdf()
+    class Counting(InMemoryStorage):
+        puts = 0
+
+        async def put(self, key, data, **kwargs):
+            self.puts += 1
+            return await super().put(key, data, **kwargs)
+
+    w, storage, data = await world(), Counting(), pdf()
     uploads = service(storage)
 
     mine = await send(uploads, w, data)
@@ -173,6 +180,8 @@ async def test_two_students_with_one_file_each_get_their_own_document_and_share_
     assert mine.created and theirs.created and mine.asset.id != theirs.asset.id
     assert mine.asset.source_id != theirs.asset.source_id
     assert mine.asset.blob_id == theirs.asset.blob_id and len(storage.objects) == 1
+    # Written both times: the same work whether or not anyone else holds the bytes (G-25).
+    assert storage.puts == 2
 
 
 @pytest.mark.asyncio
