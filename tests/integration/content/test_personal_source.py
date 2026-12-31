@@ -1,10 +1,15 @@
 """A student's personal source (M3-D): private, owned, and out of reach of
 every staff route. Concurrency is proven on PostgreSQL in pg_smoke."""
 
+import hashlib
+import io
 from uuid import uuid4
 
 import pytest
 
+from app.application.content.access import ContentNotFoundError
+from app.application.content.upload import ContentAssetUploadService, UploadedBody, UploadSourceNotFoundError
+from app.bootstrap.container import sqlalchemy_content_uow
 from app.db.session import SessionLocal
 from app.domain.client_safe import ClientSafeError
 from app.domain.content.enums import AuthorityLevel, ContentSourceType, VisibilityScope
@@ -12,6 +17,7 @@ from app.domain.content.source import ContentSource
 from app.infrastructure.content.unit_of_work import ContentUnitOfWork
 from tests.integration.assessment.test_attempt_api import headers
 from tests.integration.assessment.test_question_api import register_and_authenticate, seed_tenant_context
+from tests.integration.content.test_classification import world
 
 
 def private_source(tenant_id: str | None, owner_user_id: str | None, **changes) -> ContentSource:
@@ -102,3 +108,27 @@ async def test_staff_cannot_create_a_private_source(client):
     )
 
     assert response.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_staff_uploads_cannot_target_a_personal_source_or_version_its_documents():
+    w = await world()
+
+    def no_storage():
+        raise AssertionError("refused before storage is needed")
+
+    service = ContentAssetUploadService(uow_factory=sqlalchemy_content_uow, storage_factory=no_storage, bucket=lambda: "b")
+    data = b"%PDF-1.7\nstaff notes"
+    request = {
+        "tenant_id": w["tenant"],
+        "user_id": w["operator"],
+        "user_email": "op@example.com",
+        "file_name": "notes.pdf",
+        "idempotency_key": f"k-{uuid4().hex}",
+        "body": UploadedBody(file=io.BytesIO(data), size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), head=data),
+    }
+
+    with pytest.raises(UploadSourceNotFoundError):
+        await service.upload(source_id=w["private_source"], **request)
+    with pytest.raises(ContentNotFoundError):
+        await service.upload_version(parent_asset_id=w["in_private_source"], **request)
