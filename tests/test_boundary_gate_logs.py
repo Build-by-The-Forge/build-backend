@@ -35,8 +35,11 @@ JWT = JWT_HEAD + "." + "eyJzdWIiOiJ1c2VyIn0" + "." + "c2lnbmF0dXJlMTIz"
 PASSWORD_FIELD = "hunter2" + "hunter2"
 API_KEY = "sk-live" + "-123456"
 MIRROR_TOKEN = "ocr-mirror" + "-token-9876543210"
+# Every character the value filter has to escape: it builds a regex from each
+# secret.
+PUNCTUATED = "p.w/d+" + r"(x)?{2}|^$*[y]&z\q" + "-end"
 B2A_VALUE = "b2a-" + "fedcba9876543210" + "-signing"
-ENV_FILE = f"POSTGRES_SUPERUSER_PASSWORD={DB_PASSWORD}\nBACKEND_TO_AI_SECRET={B2A_VALUE}\nAPP_NAME=build\nSHORT_KEY=abc\n"
+ENV_FILE = f"POSTGRES_SUPERUSER_PASSWORD={DB_PASSWORD}\nBACKEND_TO_AI_SECRET={B2A_VALUE}\nAPP_NAME=build\nSHORT_KEY=abc\nPUNCTUATED_SECRET={PUNCTUATED}\n"
 
 # What the services might print: identifiers an investigation needs, and
 # things that must never reach an artifact.
@@ -53,6 +56,7 @@ SENSITIVE_LOG = f"""2026-11-20T21:19:42.100Z ai-worker-1  | {TASK_LINE}
 2026-11-20T21:19:44.300Z backend-1  | login for student@futa.edu.ng failed
 2026-11-20T21:19:44.400Z backend-1  | "GET /content/my-documents?file_name=secret-notes.pdf HTTP/1.1" 200
 2026-11-20T21:19:44.500Z backend-1  | password={PASSWORD_FIELD} api_key: {API_KEY}
+2026-11-20T21:19:44.600Z backend-1  | connecting with {PUNCTUATED} now
 """
 
 # Records every invocation, then answers like docker compose would.
@@ -162,6 +166,7 @@ def test_secrets_credentials_and_request_contents_never_reach_the_artifact(fake_
         "secret-notes.pdf",  # a query string
         PASSWORD_FIELD,  # a password field
         API_KEY,  # an api key field
+        PUNCTUATED,  # an env value with regex characters in it
     ):
         assert secret not in kept, secret
     # What an investigation needs is kept: identifiers, timestamps, messages.

@@ -57,7 +57,7 @@ gate_redact() {
   local script value escaped
   script=$(mktemp) || return 1
   while IFS= read -r value; do
-    escaped=$(printf '%s' "$value" | sed -e 's/[][\/.*^$&|]/\&/g')
+    escaped=$(printf '%s' "$value" | sed -e 's/[][\\\/.*^$|+?(){}]/\\&/g')
     printf 's/%s/[REDACTED]/g\n' "$escaped" >>"$script"
   done < <(gate_secret_values)
   cat >>"$script" <<'SED'
