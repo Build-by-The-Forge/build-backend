@@ -10,12 +10,12 @@ from sqlalchemy import func, select, update
 
 from app.application.content.read_policy import Reader
 from app.application.content.student_upload import (
-    AlreadyUploadedError,
     StudentDocumentUploadService,
     UploadQuotaExceededError,
 )
 from app.application.content.upload import (
     SIGNATURE_BYTES,
+    DuplicateContentError,
     IdempotencyKeyReusedError,
     InvalidUploadRequestError,
     UnsupportedUploadTypeError,
@@ -157,7 +157,7 @@ async def test_the_same_bytes_again_name_the_students_own_document():
     uploads = service(InMemoryStorage())
     first = await send(uploads, w, data)
 
-    with pytest.raises(AlreadyUploadedError) as refused:
+    with pytest.raises(DuplicateContentError) as refused:
         await send(uploads, w, data)
 
     assert refused.value.existing_asset_id == first.asset.id
@@ -289,7 +289,7 @@ async def test_losing_the_last_slot_to_the_same_file_names_that_document():
 
     storage.overtake = overtake
 
-    with pytest.raises(AlreadyUploadedError) as refused:
+    with pytest.raises(DuplicateContentError) as refused:
         await send(uploads, w, data)
 
     assert refused.value.existing_asset_id == won[0].asset.id

@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 
-from app.application.content.student_upload import AlreadyUploadedError
+from app.application.content.upload import DuplicateContentError
 from tests.integration.content.test_classification import world
 from tests.integration.content.test_student_upload import documents, pdf, send, service, usage
 from tests.integration.content.uploads import InMemoryStorage
@@ -20,7 +20,7 @@ async def test_one_file_under_many_keys_becomes_one_document_charged_once():
     results = await asyncio.gather(*(send(uploads, w, data) for _ in range(6)), return_exceptions=True)
 
     created = [r for r in results if not isinstance(r, BaseException)]
-    refused = [r for r in results if isinstance(r, AlreadyUploadedError)]
+    refused = [r for r in results if isinstance(r, DuplicateContentError)]
     assert (len(created), len(refused)) == (1, 5), results
     assert {r.existing_asset_id for r in refused} == {created[0].asset.id}
     assert await documents(w, data) == 1

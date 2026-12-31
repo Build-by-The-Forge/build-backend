@@ -46,14 +46,6 @@ from app.events.event_bus import EventBus
 _ATTEMPTS = 3
 
 
-class AlreadyUploadedError(DuplicateContentError):
-    """This student already holds these bytes. The id is their own document's."""
-
-    def __init__(self, existing_asset_id: str) -> None:
-        UploadError.__init__(self, "you already uploaded exactly this document")
-        self.existing_asset_id = existing_asset_id
-
-
 class UploadQuotaExceededError(UploadError):
     """Decided only by the caller's own usage."""
 
@@ -111,7 +103,7 @@ class StudentDocumentUploadService:
         if existing is not None:
             return await self._replay(existing, existing_blob, body)
         if own is not None:
-            raise AlreadyUploadedError(own.id)
+            raise DuplicateContentError(own.id)  # the student's own, never anyone else's
 
         storage = self._storage()
         for _ in range(_ATTEMPTS):
@@ -194,7 +186,7 @@ class StudentDocumentUploadService:
                 return UploadResult(winner, created=False)
             raise IdempotencyKeyReusedError("this Idempotency-Key was already used for different content")
         if own is not None:
-            raise AlreadyUploadedError(own.id)
+            raise DuplicateContentError(own.id)  # the student's own, never anyone else's
         return None
 
     async def _replay(self, existing: ContentAsset, blob: ContentBlob | None, body: UploadedBody) -> UploadResult:
