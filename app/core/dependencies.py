@@ -163,3 +163,12 @@ def require_permission(
         return context
 
     return dependency
+
+
+async def release_connection(
+    _: TenantContext = Depends(get_current_tenant_context), uow: UnitOfWork = Depends(get_unit_of_work)
+) -> None:
+    """For a route that then waits on the client, such as an upload: give back
+    the connection authentication used, so slow clients can't drain the pool.
+    It depends on the tenant context so that it runs after it."""
+    await uow.session.close()

@@ -1,12 +1,15 @@
 """/content/my-documents through the real app: a student's own documents,
 private to them (M3-D)."""
 
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import pytest
 
 from app.api.content import my_documents
 from app.core.config import settings
+from app.core.dependencies import get_unit_of_work
+from app.main import app
 from tests.integration.assessment.test_attempt_api import headers
 from tests.integration.assessment.test_question_api import register_and_authenticate, seed_tenant_context
 from tests.integration.content.test_content_source_api import add_membership
@@ -167,3 +170,28 @@ async def test_the_list_is_newest_first_paged_and_empty_under_a_shelf_filter(cli
     for params in ({"level": 200}, {"course_id": "c-1"}):
         assert client.get("/content/my-documents", params=params, headers=ada).json()["data"] == []
     assert client.get("/content/my-documents", params={"level": 150}, headers=ada).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_no_database_connection_is_held_while_the_file_arrives(client, campus, monkeypatch):
+    sessions, held_open = [], []
+    unit_of_work = app.dependency_overrides.get(get_unit_of_work, get_unit_of_work)
+
+    async def recording():
+        async with asynccontextmanager(unit_of_work)() as uow:
+            sessions.append(uow.session)
+            yield uow
+
+    receive = my_documents.received_upload
+
+    @asynccontextmanager
+    async def received(request, **limits):
+        held_open.extend(session.in_transaction() for session in sessions)
+        async with receive(request, **limits) as body:
+            yield body
+
+    monkeypatch.setitem(app.dependency_overrides, get_unit_of_work, recording)
+    monkeypatch.setattr(my_documents, "received_upload", received)
+
+    assert upload(client, campus["ada"], pdf()).status_code == 201
+    assert held_open and not any(held_open)

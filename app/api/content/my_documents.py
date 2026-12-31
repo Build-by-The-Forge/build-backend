@@ -17,6 +17,7 @@ from app.application.content.upload import DuplicateContentError, UploadError
 from app.bootstrap.container import build_container, shared_auth_throttle
 from app.core.authorization import Permission
 from app.core.config import settings
+from app.core.dependencies import release_connection
 from app.core.exceptions import error_body, error_response, public_message
 
 router = APIRouter(prefix="/my-documents", tags=["my-documents"])
@@ -61,7 +62,7 @@ def _refused(request: Request, exc: UploadError) -> JSONResponse:
     return error_response(request, status_code, code, public_message(exc), headers=headers)
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(release_connection)])
 async def upload_my_document(
     request: Request,
     file_name: str | None = Query(default=None),
