@@ -132,3 +132,32 @@ async def test_staff_uploads_cannot_target_a_personal_source_or_version_its_docu
         await service.upload(source_id=w["private_source"], **request)
     with pytest.raises(ContentNotFoundError):
         await service.upload_version(parent_asset_id=w["in_private_source"], **request)
+
+
+async def ensure(tenant_id: str, user_id: str) -> ContentSource:
+    async with SessionLocal() as session:
+        async with ContentUnitOfWork(session) as uow:
+            return await uow.sources.ensure_personal_source(
+                tenant_id=tenant_id, user_id=user_id, user_email="student@example.com"
+            )
+
+
+@pytest.mark.asyncio
+async def test_a_students_source_is_created_once_and_then_found():
+    tenant, student = str(uuid4()), str(uuid4())
+
+    first, second = await ensure(tenant, student), await ensure(tenant, student)
+
+    assert first.id == second.id
+    assert (first.visibility, first.owner_user_id, first.tenant_id) == (VisibilityScope.PRIVATE, student, tenant)
+    assert first.authority_level == AuthorityLevel.USER_PROVIDED
+
+
+@pytest.mark.asyncio
+async def test_each_student_and_each_tenant_gets_its_own_source():
+    tenant, other_tenant, student, other_student = (str(uuid4()) for _ in range(4))
+
+    sources = [await ensure(tenant, student), await ensure(tenant, other_student), await ensure(other_tenant, student)]
+
+    assert len({source.id for source in sources}) == 3
+    assert len({source.code for source in sources}) == 3

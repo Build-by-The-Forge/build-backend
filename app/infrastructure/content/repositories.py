@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from sqlalchemy import func, or_, select
+from uuid import uuid4
+
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.content.enums import (
@@ -32,6 +36,34 @@ class SqlAlchemyContentSourceRepository(ContentSourceRepository):
             content_source_to_model(source, model=model)
         await self._session.flush()
         return source
+
+    async def ensure_personal_source(self, *, tenant_id: str, user_id: str, user_email: str) -> ContentSource:
+        """The student's own source in this tenant, created on first use.
+        ux_content_sources_personal decides a race: the loser inserts nothing
+        and reads the winner's row. Commits nothing."""
+        new = content_source_to_model(
+            ContentSource.create(
+                code=f"MY-{uuid4().hex}",
+                name="My documents",
+                source_type=ContentSourceType.COURSE_MATERIAL,
+                authority_level=AuthorityLevel.USER_PROVIDED,
+                visibility=VisibilityScope.PRIVATE,
+                created_by=user_id,
+                created_by_email=user_email,
+                tenant_id=tenant_id,
+                owner_user_id=user_id,
+            )
+        )
+        insert = postgresql_insert if self._session.get_bind().dialect.name == "postgresql" else sqlite_insert
+        await self._session.execute(
+            insert(ContentSourceModel)
+            .values({column.key: getattr(new, column.key) for column in ContentSourceModel.__table__.columns})
+            .on_conflict_do_nothing(index_elements=["tenant_id", "owner_user_id"], index_where=text("owner_user_id IS NOT NULL"))
+        )
+        statement = select(ContentSourceModel).where(
+            ContentSourceModel.tenant_id == tenant_id, ContentSourceModel.owner_user_id == user_id
+        )
+        return content_source_model_to_domain((await self._session.scalars(statement)).one())
 
     async def get_source_by_id(self, source_id: str) -> ContentSource | None:
         statement = select(ContentSourceModel).where(ContentSourceModel.id == source_id)
