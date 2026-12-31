@@ -47,3 +47,13 @@ async def test_two_students_racing_with_one_file_both_succeed():
 
     assert mine.created and theirs.created
     assert mine.asset.blob_id == theirs.asset.blob_id and len(storage.objects) == 1
+
+
+async def test_a_retry_racing_for_the_last_slot_returns_the_document():
+    w, data = await world(), pdf()
+    uploads = service(InMemoryStorage(), per_day=1)
+
+    results = await asyncio.gather(*(send(uploads, w, data, key="retry") for _ in range(4)))
+
+    assert len({r.asset.id for r in results}) == 1
+    assert await usage(w) == (1, len(data))

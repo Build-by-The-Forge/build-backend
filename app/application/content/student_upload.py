@@ -146,7 +146,17 @@ class StudentDocumentUploadService:
             try:
                 saved = await self._reference(asset, blob)
             except IntegrityError:
-                return await self._lost_race(asset_id, tenant_id, user_id, body)
+                committed = await self._committed(asset_id, tenant_id, user_id, body)
+                if committed is None:
+                    raise UploadError("the upload could not be recorded") from None
+                return committed
+            except UploadQuotaExceededError:
+                # Another of this student's requests may have taken the last of
+                # the allowance with this very upload.
+                committed = await self._committed(asset_id, tenant_id, user_id, body)
+                if committed is None:
+                    raise
+                return committed
             if saved is not None:
                 if events:
                     self._event_bus.publish_all(events)
@@ -172,9 +182,10 @@ class StudentDocumentUploadService:
                 raise UploadQuotaExceededError("your upload limit is reached")  # rolls the reference back
             return await uow.assets.insert_asset(asset)
 
-    async def _lost_race(self, asset_id: str, tenant_id: str, user_id: str, body: UploadedBody) -> UploadResult:
-        """Another of this student's requests committed first: the same key,
-        or the same bytes under another. Decided by what was committed."""
+    async def _committed(self, asset_id: str, tenant_id: str, user_id: str, body: UploadedBody) -> UploadResult | None:
+        """What another of this student's requests committed first, under the
+        same key or with the same bytes. None if neither: decided by what was
+        committed, not by the error."""
         async with self._uow_factory() as uow:
             winner = await uow.assets.get_asset_by_id(asset_id)
             own = None if winner is not None else await uow.assets.get_personal_asset_by_hash(body.sha256, tenant_id, user_id)
@@ -184,7 +195,7 @@ class StudentDocumentUploadService:
             raise IdempotencyKeyReusedError("this Idempotency-Key was already used for different content")
         if own is not None:
             raise AlreadyUploadedError(own.id)
-        raise UploadError("the upload could not be recorded")
+        return None
 
     async def _replay(self, existing: ContentAsset, blob: ContentBlob | None, body: UploadedBody) -> UploadResult:
         if existing.content_sha256 != body.sha256:

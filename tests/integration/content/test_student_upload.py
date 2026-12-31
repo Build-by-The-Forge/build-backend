@@ -234,3 +234,52 @@ async def test_an_empty_or_unsupported_file_is_refused_before_anything_is_writte
         await send(service(InMemoryStorage()), w, data, name=name)
 
     assert await count(ContentBlobModel, ContentBlobModel.tenant_id == w["tenant"]) == 0
+
+
+class OvertakenOnFirstPut(InMemoryStorage):
+    """While the first request is still writing, another runs to completion."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.overtake = None
+
+    async def put(self, key, data, **kwargs):
+        stored = await super().put(key, data, **kwargs)
+        if self.overtake is not None:
+            overtake, self.overtake = self.overtake, None
+            await overtake()
+        return stored
+
+
+@pytest.mark.asyncio
+async def test_losing_the_last_slot_to_the_same_request_still_returns_the_document():
+    w, data, storage = await world(), pdf(), OvertakenOnFirstPut()
+    uploads = service(storage, per_day=1)
+    won = []
+
+    async def overtake():
+        won.append(await send(uploads, w, data, key="one"))
+
+    storage.overtake = overtake
+
+    result = await send(uploads, w, data, key="one")
+
+    assert (result.asset.id, result.created) == (won[0].asset.id, False)
+    assert await usage(w) == (1, len(data))
+
+
+@pytest.mark.asyncio
+async def test_losing_the_last_slot_to_the_same_file_names_that_document():
+    w, data, storage = await world(), pdf(), OvertakenOnFirstPut()
+    uploads = service(storage, per_day=1)
+    won = []
+
+    async def overtake():
+        won.append(await send(uploads, w, data))
+
+    storage.overtake = overtake
+
+    with pytest.raises(AlreadyUploadedError) as refused:
+        await send(uploads, w, data)
+
+    assert refused.value.existing_asset_id == won[0].asset.id
