@@ -113,6 +113,17 @@ def readable(reader: Reader) -> ColumnElement[bool]:
     )
 
 
+def own(reader: Reader) -> ColumnElement[bool]:
+    """The reader's own personal documents in this tenant: a narrowing of
+    ``readable``, never a way around it."""
+    return and_(
+        readable(reader),
+        ContentAssetModel.tenant_id == reader.tenant_id,
+        ContentAssetModel.ownership_class == "personal",
+        ContentAssetModel.owner_user_id == reader.user_id,
+    )
+
+
 class SqlAlchemyContentReadRepository:
     """``ContentReadPort``: every query filters by ``readable`` in SQL."""
 
@@ -150,6 +161,23 @@ class SqlAlchemyContentReadRepository:
         )
         models = (await self._session.execute(statement)).scalars().all()
         return [content_asset_model_to_domain(model) for model in models], int(total)
+
+    async def list_own_documents(self, reader: Reader, *, limit: int, offset: int) -> tuple[list[ContentAsset], int]:
+        total = (await self._session.execute(select(func.count(ContentAssetModel.id)).where(own(reader)))).scalar_one()
+        statement = (
+            select(ContentAssetModel)
+            .where(own(reader))
+            .order_by(ContentAssetModel.created_at.desc(), ContentAssetModel.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        models = (await self._session.execute(statement)).scalars().all()
+        return [content_asset_model_to_domain(model) for model in models], int(total)
+
+    async def get_own_document(self, reader: Reader, asset_id: str) -> ContentAsset | None:
+        statement = select(ContentAssetModel).where(ContentAssetModel.id == asset_id, own(reader))
+        model = (await self._session.execute(statement)).scalar_one_or_none()
+        return content_asset_model_to_domain(model) if model is not None else None
 
     async def list_jobs(
         self,

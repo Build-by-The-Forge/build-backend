@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import case, update
+from sqlalchemy import case, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +24,21 @@ from app.infrastructure.db.models.content import ContentUploadUsageModel as Usag
 class SqlAlchemyUploadQuota:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def allows(
+        self, *, tenant_id: str, owner_user_id: str, size_bytes: int, day: date, uploads_per_day: int, stored_bytes_limit: int
+    ) -> bool:
+        """Whether ``charge`` would accept this now. It reserves nothing: it only
+        keeps a student who is already over a limit from writing an object."""
+        usage = (
+            await self._session.execute(
+                select(Usage.usage_day, Usage.uploads_on_day, Usage.stored_bytes).where(
+                    Usage.tenant_id == tenant_id, Usage.owner_user_id == owner_user_id
+                )
+            )
+        ).first()
+        counted, stored = (0, 0) if usage is None else (0 if usage.usage_day < day else usage.uploads_on_day, usage.stored_bytes)
+        return counted < uploads_per_day and stored + size_bytes <= stored_bytes_limit
 
     async def charge(
         self, *, tenant_id: str, owner_user_id: str, size_bytes: int, day: date, uploads_per_day: int, stored_bytes_limit: int

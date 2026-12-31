@@ -72,3 +72,9 @@ def test_membership_permissions_by_role():
                 Permission.TENANT_SETTINGS_MANAGE,
             )
         )
+
+
+def test_a_students_own_documents_are_not_a_staff_permission():
+    holders = {role for role, permissions in ROLE_PERMISSIONS.items() if Permission.CONTENT_DOCUMENT_OWN in permissions}
+    # Admin and owner hold every permission; they still reach only their own.
+    assert holders == {"student", "admin", "owner"}

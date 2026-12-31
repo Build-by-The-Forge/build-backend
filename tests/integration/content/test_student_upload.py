@@ -199,8 +199,11 @@ async def test_an_upload_past_either_limit_leaves_no_document(limits):
     assert await documents(w, over) == 0
     assert (await usage(w))[0] == 1
     sha = hashlib.sha256(over).hexdigest()
-    left = await row(ContentBlobModel, ContentBlobModel.tenant_id == w["tenant"], ContentBlobModel.content_sha256 == sha)
-    assert left.state == "pending"  # the sweeper removes it
+    async with SessionLocal() as session:  # refused before anything was claimed
+        claimed = await session.scalar(
+            select(ContentBlobModel.id).where(ContentBlobModel.tenant_id == w["tenant"], ContentBlobModel.content_sha256 == sha)
+        )
+    assert claimed is None
 
 
 @pytest.mark.asyncio
@@ -293,3 +296,16 @@ async def test_losing_the_last_slot_to_the_same_file_names_that_document():
         await send(uploads, w, data)
 
     assert refused.value.existing_asset_id == won[0].asset.id
+
+
+@pytest.mark.asyncio
+async def test_a_student_over_their_limit_writes_nothing():
+    w, storage = await world(), InMemoryStorage()
+    uploads = service(storage, per_day=1)
+    await send(uploads, w, pdf())
+    written = dict(storage.objects)
+
+    with pytest.raises(UploadQuotaExceededError):
+        await send(uploads, w, pdf())
+
+    assert storage.objects == written

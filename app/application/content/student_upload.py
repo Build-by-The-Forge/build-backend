@@ -53,6 +53,10 @@ class UploadQuotaExceededError(UploadError):
     code = "QUOTA_EXCEEDED"
 
 
+def _quota_exceeded() -> UploadQuotaExceededError:
+    return UploadQuotaExceededError("your upload limit is reached")
+
+
 class StudentDocumentUploadService:
     def __init__(
         self,
@@ -105,6 +109,19 @@ class StudentDocumentUploadService:
         if own is not None:
             raise DuplicateContentError(own.id)  # the student's own, never anyone else's
 
+        # Before anything is written: a student over a limit costs no storage.
+        async with self._uow_factory() as uow:
+            allowed = await uow.quota.allows(
+                tenant_id=tenant_id,
+                owner_user_id=user_id,
+                size_bytes=body.size_bytes,
+                day=datetime.now(timezone.utc).date(),
+                uploads_per_day=self._uploads_per_day(),
+                stored_bytes_limit=self._stored_bytes_limit(),
+            )
+        if not allowed:
+            return await self._over_quota(asset_id, tenant_id, user_id, body)
+
         storage = self._storage()
         for _ in range(_ATTEMPTS):
             async with self._uow_factory() as uow:  # the claim commits before the write
@@ -143,12 +160,7 @@ class StudentDocumentUploadService:
                     raise UploadError("the upload could not be recorded") from None
                 return committed
             except UploadQuotaExceededError:
-                # Another of this student's requests may have taken the last of
-                # the allowance with this very upload.
-                committed = await self._committed(asset_id, tenant_id, user_id, body)
-                if committed is None:
-                    raise
-                return committed
+                return await self._over_quota(asset_id, tenant_id, user_id, body)
             if saved is not None:
                 if events:
                     self._event_bus.publish_all(events)
@@ -171,8 +183,16 @@ class StudentDocumentUploadService:
                 stored_bytes_limit=self._stored_bytes_limit(),
             )
             if not charged:
-                raise UploadQuotaExceededError("your upload limit is reached")  # rolls the reference back
+                raise _quota_exceeded()  # rolls the reference back
             return await uow.assets.insert_asset(asset)
+
+    async def _over_quota(self, asset_id: str, tenant_id: str, user_id: str, body: UploadedBody) -> UploadResult:
+        """Another of this student's requests may have taken the last of the
+        allowance with this very upload."""
+        committed = await self._committed(asset_id, tenant_id, user_id, body)
+        if committed is None:
+            raise _quota_exceeded()
+        return committed
 
     async def _committed(self, asset_id: str, tenant_id: str, user_id: str, body: UploadedBody) -> UploadResult | None:
         """What another of this student's requests committed first, under the

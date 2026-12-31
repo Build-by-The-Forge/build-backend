@@ -24,7 +24,7 @@ from app.application.content.upload import (
 from app.bootstrap.container import build_container
 from app.core.authorization import Permission, authorization
 from app.core.config import settings
-from app.core.dependencies import require_permission
+from app.core.dependencies import release_connection, require_permission
 from app.core.exceptions import error_response, public_message
 from app.core.tenant_context import TenantContext
 from app.domain.content.enums import AssetStatus, IngestionStatus
@@ -44,6 +44,7 @@ def _access_refused(exc: ContentAccessError) -> JSONResponse:
     "/sources/{source_id}/assets/upload",
     status_code=status.HTTP_201_CREATED,
     response_model=ContentAssetResponse,
+    dependencies=[Depends(release_connection)],
 )
 async def upload_asset(
     source_id: str,
@@ -80,6 +81,7 @@ async def upload_asset(
     "/assets/{asset_id}/versions/upload",
     status_code=status.HTTP_201_CREATED,
     response_model=ContentAssetResponse,
+    dependencies=[Depends(release_connection)],
 )
 async def upload_asset_version(
     asset_id: str,

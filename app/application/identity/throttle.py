@@ -60,6 +60,9 @@ DOMAIN_JOIN_PER_IP = Rule("domain-join:ip", 20, 15 * 60)
 # each call costs model time, and question generation the most.
 AI_REQUESTS_PER_USER = Rule("ai:user", 30, 60)
 AI_QUESTION_GENERATION_PER_USER = Rule("ai-questions:user", 10, 60)
+# Upload requests, counted before the body is read: the daily quota is charged
+# only after the object is written, so it can't bound writes on its own.
+DOCUMENT_UPLOADS_PER_USER = Rule("upload:user", 20, 60)
 
 # Failure counters that lead to a temporary lock. Each counter's window is
 # no longer than its lock, so the counter has expired by the time the lock
@@ -231,6 +234,9 @@ class AuthThrottle:
 
     async def domain_join(self, ip: str) -> None:
         await self._limit(DOMAIN_JOIN_PER_IP, ip)
+
+    async def document_upload(self, user_id: str) -> None:
+        await self._limit(DOCUMENT_UPLOADS_PER_USER, user_id)
 
     async def ai_request(self, user_id: str) -> None:
         await self._limit(AI_REQUESTS_PER_USER, user_id)

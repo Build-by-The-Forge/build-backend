@@ -2,7 +2,7 @@
 # tests/integration/test_mobile_contract_drift.py. `findings` are computed from the
 # running app. A gap with only `evidence` isn't machine-checked yet. To close a gap,
 # move it to `closed` with a test that proves it. See contracts/mobile/README.md.
-contract_sha256: 6f41effce2dd706ef80684b5edee683d0d2ef16b1a5025541cdaa3a8c3c077d0
+contract_sha256: 59ab7621666114caf249fd7bd77f542f4c5579e9c819e7a5125ff4f868469be8
 contract_gaps:
 - id: G-07
   severity: Medium
@@ -20,20 +20,6 @@ contract_gaps:
   closes_in: M3-D
   evidence: Read from asset_repositories.py.
 implementation_gaps:
-- id: G-01
-  severity: Blocker
-  summary: Students can't upload or start ingestion
-  closes_in: M3-D
-  findings:
-  - missing_route GET /content/my-documents
-  - missing_route GET /content/my-documents/{asset_id}
-  - missing_route POST /content/my-documents
-- id: G-02
-  severity: Blocker
-  summary: Upload needs a source, and students can't create one
-  closes_in: M3-D
-  evidence: Read from app/core/authorization.py and content routes. Replaced by the personal source behind POST
-    /content/my-documents.
 - id: G-04
   severity: High
   summary: Chat drops the citations and grounded flag the AI service returns
@@ -72,11 +58,6 @@ implementation_gaps:
   - missing_route GET /ai/conversations/{conversation_id}/messages
   - missing_route POST /ai/conversations
   - missing_route POST /ai/conversations/{conversation_id}/messages
-- id: G-25
-  severity: High
-  summary: Tenant-wide duplicate detection would disclose another student's upload
-  closes_in: M3-D
-  evidence: Read from uq_content_assets_tenant_hash and _receive_upload.
 - id: G-26
   severity: Low
   summary: 'No way to discover a tenant slug. Accepted: FUTA is app configuration'
@@ -112,7 +93,7 @@ implementation_gaps:
   severity: High
   summary: Upload creates no job, so durable queuing doesn't exist yet
   closes_in: M3-D
-  evidence: Read from app/application/content/upload.py.
+  evidence: An accepted scan queues no ingestion job, so a student's document stops at uploaded.
 - id: G-41
   severity: Medium
   summary: Students can't describe their documents with the shelf form
@@ -197,3 +178,12 @@ closed:
 - id: G-18
   summary: Chat returned raw context passages, including uncited ones
   proof: tests/integration/ai/test_ai_api.py::test_chat_is_forwarded_for_the_verified_member
+- id: G-01
+  summary: Students can't upload or start ingestion
+  proof: tests/integration/content/test_my_documents_api.py::test_a_student_uploads_lists_and_reads_their_document
+- id: G-02
+  summary: Upload needs a source, and students can't create one
+  proof: tests/integration/content/test_my_documents_api.py::test_a_student_uploads_lists_and_reads_their_document
+- id: G-25
+  summary: Tenant-wide duplicate detection would disclose another student's upload
+  proof: tests/integration/content/test_my_documents_api.py::test_nobody_else_reaches_it_and_the_same_file_tells_them_nothing
