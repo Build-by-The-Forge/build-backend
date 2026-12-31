@@ -18,7 +18,11 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.content.asset import ContentAsset
+from app.domain.content.blob import ContentBlob
 from app.domain.content.enums import IngestionStatus
+from app.infrastructure.content.asset_mappers import content_asset_model_to_domain
+from app.infrastructure.content.blob_repository import SqlAlchemyBlobRepository
 from app.infrastructure.db.models.content import ContentAssetModel, ContentScanModel
 
 
@@ -31,6 +35,9 @@ class ScanClaim:
     storage_uri: str
     content_sha256: str
     file_size_bytes: int
+    asset: ContentAsset
+    # The shared blob holding the bytes, for a document that has one.
+    blob: ContentBlob | None
 
 
 class SqlAlchemyScanRepository:
@@ -68,6 +75,8 @@ class SqlAlchemyScanRepository:
                 )
                 .where(
                     ContentScanModel.verdict == "pending",
+                    # A deleted document is never scanned, and must not hold up the queue.
+                    ContentAssetModel.status != "deleted",
                     (ContentScanModel.next_attempt_at.is_(None)) | (ContentScanModel.next_attempt_at <= now),
                     (ContentScanModel.lease_until.is_(None)) | (ContentScanModel.lease_until <= now),
                 )
@@ -83,6 +92,9 @@ class SqlAlchemyScanRepository:
         scan.attempts = scan.attempts + 1
         scan.lease_until = now + timedelta(seconds=lease_seconds)
         await self._session.flush()
+        blob = None
+        if asset.blob_id is not None:
+            blob = await SqlAlchemyBlobRepository(self._session).get(scan.tenant_id, asset.blob_id)
         return ScanClaim(
             asset_id=scan.asset_id,
             tenant_id=scan.tenant_id,
@@ -91,6 +103,8 @@ class SqlAlchemyScanRepository:
             storage_uri=asset.storage_uri,
             content_sha256=asset.content_sha256,
             file_size_bytes=asset.file_size_bytes,
+            asset=content_asset_model_to_domain(asset),
+            blob=blob,
         )
 
     async def record_verdict(self, claim: ScanClaim, *, accepted: bool, scanner: str, signature_version: str) -> bool:

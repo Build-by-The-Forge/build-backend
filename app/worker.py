@@ -161,11 +161,11 @@ def _scan_storage() -> S3ObjectStorage:
 
 
 def _managed_key(claim: ScanClaim) -> str | None:
-    """The object key, only if the row's storage_uri is exactly the managed one."""
-    from app.application.content.upload import object_key, storage_uri_for
+    """The object key, only if the row's storage_uri is exactly the managed one:
+    the document's own, or its blob's."""
+    from app.application.content.upload import managed_storage_key
 
-    key = object_key(claim.tenant_id, claim.asset_id, claim.content_sha256)
-    return key if claim.storage_uri == storage_uri_for(settings.object_storage_bucket, key) else None
+    return managed_storage_key(claim.asset, settings.object_storage_bucket, claim.blob)
 
 
 async def _scan_one(claimed_ids: list[str]) -> bool:
