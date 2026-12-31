@@ -199,8 +199,11 @@ async def test_an_upload_past_either_limit_leaves_no_document(limits):
     assert await documents(w, over) == 0
     assert (await usage(w))[0] == 1
     sha = hashlib.sha256(over).hexdigest()
-    left = await row(ContentBlobModel, ContentBlobModel.tenant_id == w["tenant"], ContentBlobModel.content_sha256 == sha)
-    assert left.state == "pending"  # the sweeper removes it
+    async with SessionLocal() as session:  # refused before anything was claimed
+        claimed = await session.scalar(
+            select(ContentBlobModel.id).where(ContentBlobModel.tenant_id == w["tenant"], ContentBlobModel.content_sha256 == sha)
+        )
+    assert claimed is None
 
 
 @pytest.mark.asyncio
