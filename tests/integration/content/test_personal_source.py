@@ -41,7 +41,7 @@ def private_source(tenant_id: str | None, owner_user_id: str | None, **changes) 
 )
 def test_only_a_private_source_has_an_owner_and_it_belongs_to_a_tenant(owner, changes):
     with pytest.raises(ClientSafeError):
-        private_source("tenant", owner, **changes)
+        private_source(**({"tenant_id": "tenant", "owner_user_id": owner} | changes))
 
 
 @pytest.mark.asyncio
