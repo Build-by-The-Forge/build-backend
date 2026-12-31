@@ -39,7 +39,10 @@ MIRROR_TOKEN = "ocr-mirror" + "-token-9876543210"
 # secret.
 PUNCTUATED = "p.w/d+" + r"(x)?{2}|^$*[y]&z\q" + "-end"
 B2A_VALUE = "b2a-" + "fedcba9876543210" + "-signing"
-ENV_FILE = f"POSTGRES_SUPERUSER_PASSWORD={DB_PASSWORD}\nBACKEND_TO_AI_SECRET={B2A_VALUE}\nAPP_NAME=build\nSHORT_KEY=abc\nPUNCTUATED_SECRET={PUNCTUATED}\n"
+ENV_FILE = (
+    f"POSTGRES_SUPERUSER_PASSWORD={DB_PASSWORD}\nBACKEND_TO_AI_SECRET={B2A_VALUE}\n"
+    f"APP_NAME=build\nSHORT_KEY=abc\nPUNCTUATED_SECRET={PUNCTUATED}\n"
+)
 
 # What the services might print: identifiers an investigation needs, and
 # things that must never reach an artifact.
