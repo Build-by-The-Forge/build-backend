@@ -15,8 +15,19 @@ WORKDIR /app
 # the base image carries it: scripts/scan_image_os.sh gates on what's left.
 #   zlib1g: CVE-2026-76844, CVE-2026-85091 (fixed in 1:1.3.dfsg+really1.3.1-1+deb13u1)
 #   libzstd1: CVE-2026-124851 (fixed in 1.5.7+dfsg-1+deb13u1)
+#   libc6, libc-bin: fixed in 2.41-12+deb13u6
+#   openssl, libssl3t64, openssl-provider-legacy: CVE-2026-107494,
+#     CVE-2026-124709 (fixed in 3.5.10-1~deb13u1)
+#   login.defs, passwd: CVE-2026-150246 (fixed in 1:4.17.5-0+deb13u1)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade 'zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1' 'libzstd1=1.5.7+dfsg-1+deb13u1' \
+        'libc6=2.41-12+deb13u6' \
+        'libc-bin=2.41-12+deb13u6' \
+        'openssl=3.5.10-1~deb13u1' \
+        'libssl3t64=3.5.10-1~deb13u1' \
+        'openssl-provider-legacy=3.5.10-1~deb13u1' \
+        'login.defs=1:4.17.5-0+deb13u1' \
+        'passwd=1:4.17.5-0+deb13u1' \
     && rm -rf /var/lib/apt/lists/*
 
 # Runtime dependencies only: the pinned closure (requirements.txt), mounted
