@@ -33,6 +33,9 @@ class ContentAsset:
     # The shared blob holding the bytes (M3-D), or None for a document with
     # its own object at tenants/{t}/assets/{id}/{sha256}.
     blob_id: str | None = None
+    # institutional, personal or unclassified; an owner goes with personal.
+    ownership_class: str = "unclassified"
+    owner_user_id: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -56,6 +59,9 @@ class ContentAsset:
         ingestion_status: IngestionStatus | str = IngestionStatus.UPLOADED,
         metadata: dict[str, Any] | None = None,
         asset_id: str | None = None,
+        blob_id: str | None = None,
+        ownership_class: str = "unclassified",
+        owner_user_id: str | None = None,
     ) -> ContentAsset:
         if not source_id.strip():
             raise ClientSafeError("source_id cannot be empty")
@@ -77,6 +83,9 @@ class ContentAsset:
         if asset_version < 1:
             raise ClientSafeError("asset_version must be at least 1")
 
+        if (ownership_class == "personal") != bool(owner_user_id):
+            raise ClientSafeError("a personal document needs an owner, and only a personal one has one")
+
         st = AssetStatus(status) if isinstance(status, str) else status
         ing_st = IngestionStatus(ingestion_status) if isinstance(ingestion_status, str) else ingestion_status
 
@@ -95,6 +104,9 @@ class ContentAsset:
             status=st,
             ingestion_status=ing_st,
             metadata=dict(metadata) if metadata is not None else {},
+            blob_id=blob_id,
+            ownership_class=ownership_class,
+            owner_user_id=owner_user_id,
             created_by=created_by.strip(),
             created_by_email=created_by_email.strip(),
             created_at=now,
