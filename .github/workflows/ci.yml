@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-  # Weekly: new advisories appear without any commit. Scheduled runs execute
+  # Daily: new advisories appear without any commit. Scheduled runs execute
   # the audit jobs only (the test jobs skip them).
   schedule:
     - cron: '23 5 * * *'
