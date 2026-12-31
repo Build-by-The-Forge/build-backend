@@ -95,6 +95,7 @@ async def documents(w, data: bytes) -> int:
     )
 
 
+@pytest.mark.real_scanning  # the stand-in scanner would accept it at once
 @pytest.mark.asyncio
 async def test_an_upload_is_private_quarantined_stored_and_charged():
     w, storage, data = await world(), InMemoryStorage(), pdf()
