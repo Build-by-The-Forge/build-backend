@@ -12,6 +12,7 @@ from app.domain.ai.assistant import (
     NOT_COVERED_ANSWER,
     AIActor,
     AIAssistantError,
+    ChatAnswer,
     MemoryItem,
     MemoryObservation,
     TutorCitation,
@@ -159,7 +160,9 @@ async def test_chat_is_signed_with_only_the_checked_permission():
 
     answer = await gateway(handler).chat(ACTOR, "What is osmosis?")
 
-    assert (answer.answer, answer.context) == ("A", ["c1"])
+    assert answer == ChatAnswer(answer="A")
+    # The passages and the memory the AI service reported are never kept (G-18).
+    assert not hasattr(answer, "context") and "c1" not in repr(answer)
     [request] = seen
     assert request.url.path == "/v1/ai/chat"
     body = json.loads(request.content)
