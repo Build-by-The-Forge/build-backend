@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.client_safe import ClientSafeError
 from app.domain.content.asset import ContentAsset
 from app.domain.content.enums import AssetStatus, IngestionStatus
 from app.domain.repositories.content_asset import ContentAssetRepository
@@ -13,7 +14,7 @@ from app.infrastructure.content.asset_mappers import (
     content_asset_to_model,
 )
 from app.infrastructure.content.scan_repository import SqlAlchemyScanRepository
-from app.infrastructure.db.models.content import ContentAssetModel
+from app.infrastructure.db.models.content import ContentAssetModel, ContentSourceModel
 
 
 class SqlAlchemyContentAssetRepository(ContentAssetRepository):
@@ -41,6 +42,11 @@ class SqlAlchemyContentAssetRepository(ContentAssetRepository):
         # Nothing opens a document before its scan accepts it (M3-D ruling
         # 7): it's quarantined, with a pending scan, in this transaction.
         model.ingestion_status = IngestionStatus.QUARANTINED.value
+        owner = await self._session.scalar(
+            select(ContentSourceModel.owner_user_id).where(ContentSourceModel.id == model.source_id)
+        )
+        if owner is not None and (model.ownership_class != "personal" or model.owner_user_id != owner):
+            raise ClientSafeError("a document in a student's personal source must be recorded as theirs")
         self._session.add(model)
         await self._session.flush()
         if model.tenant_id is not None:
@@ -91,6 +97,19 @@ class SqlAlchemyContentAssetRepository(ContentAssetRepository):
         stmt = stmt.where(ContentAssetModel.ownership_class != "personal", ContentAssetModel.status != "deleted")
         res = await self._session.execute(stmt)
         model = res.scalar_one_or_none()
+        return content_asset_model_to_domain(model) if model else None
+
+    async def get_personal_asset_by_hash(self, content_sha256: str, tenant_id: str, owner_user_id: str) -> ContentAsset | None:
+        """This student's own document with these bytes, never anyone else's.
+        ux_content_assets_personal_hash keeps it to one."""
+        statement = select(ContentAssetModel).where(
+            ContentAssetModel.tenant_id == tenant_id,
+            ContentAssetModel.owner_user_id == owner_user_id,
+            ContentAssetModel.content_sha256 == content_sha256.strip().lower(),
+            ContentAssetModel.ownership_class == "personal",
+            ContentAssetModel.status != "deleted",
+        )
+        model = (await self._session.execute(statement)).scalar_one_or_none()
         return content_asset_model_to_domain(model) if model else None
 
     async def list_assets_by_source(self, source_id: str, limit: int = 50, offset: int = 0) -> tuple[list[ContentAsset], int]:

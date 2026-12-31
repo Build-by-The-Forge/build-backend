@@ -8,6 +8,10 @@ from app.infrastructure.db.models.content import ContentAssetModel
 def content_asset_to_model(asset: ContentAsset, model: ContentAssetModel | None = None) -> ContentAssetModel:
     if model is None:
         model = ContentAssetModel(id=asset.id)
+        # Set when the row is made and never from a later save: ownership then
+        # changes by a recorded classification, which a stale object must not undo.
+        model.ownership_class = asset.ownership_class
+        model.owner_user_id = asset.owner_user_id
 
     model.source_id = asset.source_id
     model.tenant_id = asset.tenant_id
@@ -42,6 +46,8 @@ def content_asset_model_to_domain(model: ContentAssetModel) -> ContentAsset:
         asset_version=model.asset_version,
         parent_asset_id=model.parent_asset_id,
         blob_id=model.blob_id,
+        ownership_class=model.ownership_class,
+        owner_user_id=model.owner_user_id,
         status=AssetStatus(model.status),
         ingestion_status=IngestionStatus(model.ingestion_status),
         metadata=dict(model.metadata_json) if model.metadata_json else {},

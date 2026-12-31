@@ -16,6 +16,7 @@ from app.infrastructure.content.job_repositories import (
 from app.infrastructure.content.repositories import SqlAlchemyContentSourceRepository
 from app.infrastructure.content.scan_repository import SqlAlchemyScanRepository
 from app.infrastructure.content.scope_assignments import SqlAlchemyScopeAssignmentRepository
+from app.infrastructure.content.upload_quota import SqlAlchemyUploadQuota
 from app.infrastructure.unit_of_work import UnitOfWork
 
 
@@ -29,6 +30,7 @@ class ContentUnitOfWork(UnitOfWork):
         self.scans = SqlAlchemyScanRepository(session)
         self.scope_assignments = SqlAlchemyScopeAssignmentRepository(session)
         self.blobs = SqlAlchemyBlobRepository(session)
+        self.quota = SqlAlchemyUploadQuota(session)
 
 
 @asynccontextmanager
