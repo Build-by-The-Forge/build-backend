@@ -658,15 +658,16 @@ paths:
     post:
       tags: [content]
       operationId: uploadMyDocument
-      summary: Upload a private document and queue it for ingestion
+      summary: Upload a private document
       description: >
         The raw document is the request body. The document is private to this student.
-        A success means the document and its queued ingestion job are committed together,
-        so a successful upload can't be left permanently unqueued. A failure before that
-        commit leaves no document, and any stored bytes are removed later. Type, size and
-        SHA-256 come from the bytes; the Content-Type header decides nothing. The same
-        key and bytes return the original document with 200. Nothing in any response
-        shows whether another student holds the same file.
+        A success means the document and its pending security scan are committed together,
+        so a successful upload can't be left unscanned. Once the scan accepts it, its
+        ingestion job is queued. A failure before that commit leaves no document, and any
+        stored bytes are removed later. Type, size and SHA-256 come from the bytes; the
+        Content-Type header decides nothing. The same key and bytes return the original
+        document with 200. Nothing in any response shows whether another student holds
+        the same file.
       parameters:
         - $ref: '#/components/parameters/TenantSlug'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -712,7 +713,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
-        '429': { $ref: '#/components/responses/RateLimited' }
+        '429':
+          description: >
+            RATE_LIMITED, with Retry-After, or QUOTA_EXCEEDED when this student has reached
+            their own daily upload or storage allowance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -1848,6 +1855,7 @@ components:
         - ATTEMPT_LIMIT_REACHED
         - RESULT_NOT_RELEASED
         - UPLOAD_TOO_LARGE
+        - QUOTA_EXCEEDED
         - UNSUPPORTED_MEDIA_TYPE
         - RANGE_NOT_SATISFIABLE
         - DOCUMENT_NOT_AVAILABLE

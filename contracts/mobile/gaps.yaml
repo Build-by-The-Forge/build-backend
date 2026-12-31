@@ -2,7 +2,7 @@
 # tests/integration/test_mobile_contract_drift.py. `findings` are computed from the
 # running app. A gap with only `evidence` isn't machine-checked yet. To close a gap,
 # move it to `closed` with a test that proves it. See contracts/mobile/README.md.
-contract_sha256: 6f41effce2dd706ef80684b5edee683d0d2ef16b1a5025541cdaa3a8c3c077d0
+contract_sha256: 842ba91fda6c954ca5183f8a56e19e75b79f165bd642d83eb6719ac0758f0181
 contract_gaps:
 - id: G-07
   severity: Medium
