@@ -22,7 +22,7 @@ from app.bootstrap.container import build_container, shared_auth_throttle
 from app.core.authorization import Permission
 from app.core.config import settings
 from app.core.dependencies import release_connection
-from app.core.exceptions import RateLimitedError, error_body, error_response, public_message
+from app.core.exceptions import RateLimitedError, error_response, public_message
 
 router = APIRouter(prefix="/my-documents", tags=["my-documents"])
 upload_service = build_container().get(StudentDocumentUploadService)
@@ -82,10 +82,19 @@ def _success(request: Request, document: Document, status_code: int) -> JSONResp
 def _refused(request: Request, exc: UploadError) -> JSONResponse:
     if isinstance(exc, DuplicateContentError):
         # Only ever the caller's own document: the service never names another's.
-        body = error_body(
-            _request_id(request), exc.code, "you have already uploaded this file", {"existing_asset_id": exc.existing_asset_id}
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "success": False,
+                "data": None,
+                "error": {
+                    "code": exc.code,
+                    "message": "you have already uploaded this file",
+                    "details": {"existing_asset_id": exc.existing_asset_id},
+                },
+                "meta": {"request_id": _request_id(request)},
+            },
         )
-        return JSONResponse(status_code=exc.status_code, content=body)
     status_code, code = _CONTRACT_CODES.get(exc.code, (exc.status_code, exc.code))
     headers = {"Retry-After": "5"} if status_code == status.HTTP_503_SERVICE_UNAVAILABLE else None
     details: dict[str, object] | None = None
