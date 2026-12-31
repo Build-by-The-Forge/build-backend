@@ -113,3 +113,17 @@ async def test_a_storage_failure_keeps_the_row_for_the_next_pass():
 
     await sweep_blobs(InMemoryStorage(), limit=10_000)
     assert not await exists(blob.id)
+
+
+@pytest.mark.asyncio
+async def test_a_referenced_row_left_deleting_keeps_its_object():
+    w, storage = await world(), InMemoryStorage()
+    blob = await claim(w["tenant"], new_sha())
+    assert await activate(w["tenant"], blob.id)
+    await reference(w, blob.id)
+    await set_state(blob.id, state="deleting")
+    storage.objects[blob.object_key] = b"bytes"
+
+    await sweep_blobs(storage, limit=10_000, now=tomorrow())
+
+    assert await exists(blob.id) and blob.object_key in storage.objects

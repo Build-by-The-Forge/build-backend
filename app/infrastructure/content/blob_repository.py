@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import and_, case, delete, exists, null, or_, select, text, update
+from sqlalchemy import case, delete, exists, null, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,14 +99,14 @@ class SqlAlchemyBlobRepository:
 
     async def sweepable(self, *, now: datetime, limit: int) -> list[tuple[str, str]]:
         """(tenant_id, blob_id) of rows that may be swept: those left deleting,
-        and those with no live claim and no document. A candidate only:
+        and those with no live claim, none with a document. A candidate only:
         ``mark_deleting`` decides."""
         referenced = exists().where(
             ContentAssetModel.tenant_id == ContentBlobModel.tenant_id, ContentAssetModel.blob_id == ContentBlobModel.id
         )
         statement = (
             select(ContentBlobModel.tenant_id, ContentBlobModel.id)
-            .where(or_(ContentBlobModel.state == "deleting", and_(_unclaimed(now), ~referenced)))
+            .where(~referenced, or_(ContentBlobModel.state == "deleting", _unclaimed(now)))
             .order_by(ContentBlobModel.updated_at, ContentBlobModel.id)
             .limit(limit)
         )
@@ -128,11 +128,10 @@ class SqlAlchemyBlobRepository:
         ).one_or_none()
         if locked is None:
             return None
-        if locked.state == "deleting":
-            return locked.object_key
         # A second statement, on purpose: an upload that committed while this
         # one waited for the lock is visible to it, but not to the statement
-        # that did the waiting.
+        # that did the waiting. It covers rows already deleting too: nothing
+        # should reference one, and if something does, its object is kept.
         referenced = await self._session.scalar(
             select(ContentAssetModel.id)
             .where(ContentAssetModel.tenant_id == tenant_id, ContentAssetModel.blob_id == blob_id)
@@ -140,6 +139,8 @@ class SqlAlchemyBlobRepository:
         )
         if referenced is not None:
             return None
+        if locked.state == "deleting":
+            return locked.object_key
         await self._session.execute(
             update(ContentBlobModel)
             .where(ContentBlobModel.id == blob_id, ContentBlobModel.tenant_id == tenant_id)
