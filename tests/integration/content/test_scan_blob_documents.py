@@ -48,3 +48,22 @@ async def test_a_students_upload_reaches_a_scan_verdict(monkeypatch, clean, expe
         verdict = await session.scalar(select(ContentScanModel.verdict).where(ContentScanModel.asset_id == asset_id))
     assert scanner.scanned == [data]
     assert (status, verdict) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_document_is_skipped_rather_than_stalling_the_queue(monkeypatch):
+    w, storage, scanner = await world(), InMemoryStorage(), Scanner(True)
+    asset_id = (await send(service(storage), w, pdf())).asset.id
+    async with SessionLocal() as session, session.begin():
+        await session.execute(update(ContentAssetModel).where(ContentAssetModel.id == asset_id).values(status="deleted"))
+        await session.execute(
+            update(ContentScanModel)
+            .where(ContentScanModel.asset_id != asset_id, ContentScanModel.verdict == "pending")
+            .values(next_attempt_at=datetime.now(timezone.utc) + timedelta(days=1), lease_until=None)
+        )
+    monkeypatch.setattr(worker, "_scanner", lambda: scanner)
+    monkeypatch.setattr(worker, "_scan_storage", lambda: storage)
+
+    await worker.run_scan_pass()
+
+    assert scanner.scanned == []

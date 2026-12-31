@@ -75,6 +75,8 @@ class SqlAlchemyScanRepository:
                 )
                 .where(
                     ContentScanModel.verdict == "pending",
+                    # A deleted document is never scanned, and must not hold up the queue.
+                    ContentAssetModel.status != "deleted",
                     (ContentScanModel.next_attempt_at.is_(None)) | (ContentScanModel.next_attempt_at <= now),
                     (ContentScanModel.lease_until.is_(None)) | (ContentScanModel.lease_until <= now),
                 )
