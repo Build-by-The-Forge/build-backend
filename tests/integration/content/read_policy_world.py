@@ -36,6 +36,7 @@ class Doc:
     reviews: tuple[tuple[str, str], ...] = ()  # (outcome, audience), oldest first
     publication: str | None = None  # publication state
     hidden: bool = False
+    source_owner: str | None = None  # a key into World.users: in that user's personal source
 
 
 @dataclass
@@ -143,6 +144,22 @@ async def build_world(*, future_states: bool = True) -> World:
             reviews=(("accepted", "tenant"),),
         ),
         Doc("another tenant's unclassified", _facts(other_tenant, "unclassified")),
+        Doc(
+            "personal, in the owner's own source",
+            _facts(tenant, "personal", owner=owner),
+            owner="owner",
+            source_owner="owner",
+        ),
+        Doc("unclassified, in a student's source", _facts(tenant, "unclassified"), source_owner="owner"),
+        Doc(
+            "another's personal, in a student's source",
+            _facts(tenant, "personal", owner=users["student"]),
+            owner="student",
+            source_owner="owner",
+        ),
+    ]
+    specs = [
+        replace(d, facts=replace(d.facts, source_owner_user_id=users[d.source_owner])) if d.source_owner else d for d in specs
     ]
 
     if not future_states:
@@ -169,6 +186,22 @@ async def build_world(*, future_states: bool = True) -> World:
         )
         for t, source in sources.items()
     ]
+    personal_sources = {key: _id() for key in {d.source_owner for d in specs if d.source_owner}}
+    rows += [
+        ContentSourceModel(
+            id=source,
+            tenant_id=tenant,
+            code=f"MY-{uuid4().hex}",
+            name="My documents",
+            source_type="course_material",
+            authority_level="user_provided",
+            visibility="private",
+            owner_user_id=users[key],
+            created_by=users[key],
+            created_by_email="owner@example.com",
+        )
+        for key, source in personal_sources.items()
+    ]
     assets: dict[str, str] = {}
     later: list[object] = []
     for doc in specs:
@@ -178,7 +211,7 @@ async def build_world(*, future_states: bool = True) -> World:
         rows.append(
             ContentAssetModel(
                 id=asset,
-                source_id=sources[f.tenant_id],
+                source_id=personal_sources[doc.source_owner] if doc.source_owner else sources[f.tenant_id],
                 tenant_id=f.tenant_id,
                 file_name="f.pdf",
                 mime_type="application/pdf",

@@ -32,6 +32,9 @@ EXPECTED = {
     "platform": (False, False, True, True, False),
     "another tenant's, reviewed": (False, False, False, True, True),
     "another tenant's unclassified": (False, False, False, True, False),
+    "personal, in the owner's own source": (True, False, False, False, False),
+    "unclassified, in a student's source": (False, False, False, False, False),
+    "another's personal, in a student's source": (False, False, False, False, False),
 }
 
 
