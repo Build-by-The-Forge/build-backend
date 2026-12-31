@@ -127,7 +127,9 @@ async def test_refusals_use_the_contracts_codes(client, campus, monkeypatch):
         return response.status_code, response.json()["error"]["code"]
 
     assert code(upload(client, ada, pdf(), key="")) == (422, "VALIDATION_FAILED")
-    assert code(upload(client, ada, pdf(), name="a/b.pdf")) == (422, "VALIDATION_FAILED")
+    misnamed = upload(client, ada, pdf(), name="a/b.pdf")
+    assert code(misnamed) == (422, "VALIDATION_FAILED")
+    assert [field["field"] for field in misnamed.json()["error"]["details"]["fields"]] == ["query.file_name"]
     assert code(upload(client, ada, b"")) == (400, "EMPTY_UPLOAD")
     assert code(upload(client, ada, b"plain words", name="notes.txt")) == (415, "UNSUPPORTED_MEDIA_TYPE")
     monkeypatch.setattr(settings, "max_upload_bytes", 1024)

@@ -670,9 +670,13 @@ paths:
         the same file.
       parameters:
         - $ref: '#/components/parameters/TenantSlug'
-        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' }
         - name: file_name
           in: query
+          required: true
           description: Display name only, percent-encoded
           schema: { type: string, maxLength: 255 }
       requestBody:

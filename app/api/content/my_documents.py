@@ -56,6 +56,13 @@ def _one_of_the_students_uploads(user_id: str) -> Iterator[None]:
             del _in_flight[user_id]
 
 
+# The request fields a refusal names, as the contract's validation errors do.
+_REFUSED_FIELDS = {
+    "INVALID_IDEMPOTENCY_KEY": "header.Idempotency-Key",
+    "INVALID_FILE_NAME": "query.file_name",
+}
+
+
 def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
@@ -81,7 +88,10 @@ def _refused(request: Request, exc: UploadError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content=body)
     status_code, code = _CONTRACT_CODES.get(exc.code, (exc.status_code, exc.code))
     headers = {"Retry-After": "5"} if status_code == status.HTTP_503_SERVICE_UNAVAILABLE else None
-    return error_response(request, status_code, code, public_message(exc), headers=headers)
+    details: dict[str, object] | None = None
+    if exc.code in _REFUSED_FIELDS:
+        details = {"fields": [{"field": _REFUSED_FIELDS[exc.code], "code": "invalid", "message": public_message(exc)}]}
+    return error_response(request, status_code, code, public_message(exc), details=details, headers=headers)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(release_connection)])

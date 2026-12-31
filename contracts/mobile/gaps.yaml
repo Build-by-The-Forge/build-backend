@@ -2,7 +2,7 @@
 # tests/integration/test_mobile_contract_drift.py. `findings` are computed from the
 # running app. A gap with only `evidence` isn't machine-checked yet. To close a gap,
 # move it to `closed` with a test that proves it. See contracts/mobile/README.md.
-contract_sha256: 842ba91fda6c954ca5183f8a56e19e75b79f165bd642d83eb6719ac0758f0181
+contract_sha256: 59ab7621666114caf249fd7bd77f542f4c5579e9c819e7a5125ff4f868469be8
 contract_gaps:
 - id: G-07
   severity: Medium
@@ -93,7 +93,7 @@ implementation_gaps:
   severity: High
   summary: Upload creates no job, so durable queuing doesn't exist yet
   closes_in: M3-D
-  evidence: Read from app/application/content/upload.py.
+  evidence: An accepted scan queues no ingestion job, so a student's document stops at uploaded.
 - id: G-41
   severity: Medium
   summary: Students can't describe their documents with the shelf form
