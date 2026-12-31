@@ -30,6 +30,8 @@ class Permission(StrEnum):
     CONTENT_SOURCE_MANAGE = "content.source.manage"
     CONTENT_ASSET_READ = "content.asset.read"
     CONTENT_ASSET_UPLOAD = "content.asset.upload"
+    # A student's own private documents, never anyone else's.
+    CONTENT_DOCUMENT_OWN = "content.document.own"
     CONTENT_JOB_READ = "content.job.read"
     CONTENT_JOB_MANAGE = "content.job.manage"
     TENANT_MEMBER_READ = "tenant.member.read"
@@ -56,6 +58,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[Permission]] = {
             Permission.CONTENT_SOURCE_READ,
             Permission.CONTENT_ASSET_READ,
             Permission.CONTENT_JOB_READ,
+            Permission.CONTENT_DOCUMENT_OWN,
             Permission.AI_USE,
         }
     ),
