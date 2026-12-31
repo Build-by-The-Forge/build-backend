@@ -42,6 +42,7 @@ from app.domain.content.enums import IngestionStatus
 from app.events.event_bus import EventBus
 from app.infrastructure.assessment.unit_of_work import AssessmentUnitOfWork
 from app.infrastructure.content.ai_gateway import HttpAIServiceIngestionGateway
+from app.infrastructure.content.blob_sweeper import sweep_blobs
 from app.infrastructure.content.clamav import ClamdScanner, ScannerUnavailable
 from app.infrastructure.content.orphan_sweeper import sweep_orphaned_objects
 from app.infrastructure.content.s3_object_storage import S3ObjectStorage
@@ -470,6 +471,13 @@ async def run_orphan_sweep_pass(stop: asyncio.Event | None = None) -> None:
     await sweep_orphaned_objects(S3ObjectStorage.from_settings(), bucket=settings.object_storage_bucket)
 
 
+async def run_blob_sweep_pass(stop: asyncio.Event | None = None) -> None:
+    """Removes blobs no document references: an abandoned or refused upload."""
+    if stop is not None and stop.is_set():
+        return
+    await sweep_blobs(S3ObjectStorage.from_settings())
+
+
 async def run_recoverer_pass(stop: asyncio.Event | None = None) -> None:
     excluded_ids: set[str] = set()
     processed = 0
@@ -656,6 +664,15 @@ async def serve(*, registrations: bool = False) -> None:
                     "orphan_sweep",
                     settings.worker_orphan_sweep_interval_seconds,
                     run_orphan_sweep_pass,
+                    stop,
+                    completed_at,
+                )
+            ),
+            asyncio.create_task(
+                _run_loop(
+                    "blob_sweep",
+                    settings.worker_orphan_sweep_interval_seconds,
+                    run_blob_sweep_pass,
                     stop,
                     completed_at,
                 )

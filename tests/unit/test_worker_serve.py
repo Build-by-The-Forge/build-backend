@@ -16,6 +16,7 @@ EXPECTED_LOOPS = {
     "dispatch",
     "retry",
     "orphan_sweep",
+    "blob_sweep",
     "recoverer",
     "scans",
     "scope_assignments",
