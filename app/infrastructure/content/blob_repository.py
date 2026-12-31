@@ -1,18 +1,19 @@
-"""content_blobs (M3-D): reading a row, and the claim and reference steps of
-an upload (design, "Physical storage and its races"). Nothing here commits."""
+"""content_blobs (M3-D): reading a row, the claim and reference steps of an
+upload, and the sweep of rows nothing references (design, "Physical storage
+and its races"). Nothing here commits."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import case, null, select, text, update
+from sqlalchemy import and_, case, delete, exists, null, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.content.blob import ContentBlob, blob_object_key
-from app.infrastructure.db.models.content import ContentBlobModel
+from app.infrastructure.db.models.content import ContentAssetModel, ContentBlobModel
 
 
 class SqlAlchemyBlobRepository:
@@ -95,3 +96,70 @@ class SqlAlchemyBlobRepository:
             .execution_options(synchronize_session=False)
         )
         return result.rowcount == 1
+
+    async def sweepable(self, *, now: datetime, limit: int) -> list[tuple[str, str]]:
+        """(tenant_id, blob_id) of rows that may be swept: those left deleting,
+        and those with no live claim and no document. A candidate only:
+        ``mark_deleting`` decides."""
+        referenced = exists().where(
+            ContentAssetModel.tenant_id == ContentBlobModel.tenant_id, ContentAssetModel.blob_id == ContentBlobModel.id
+        )
+        statement = (
+            select(ContentBlobModel.tenant_id, ContentBlobModel.id)
+            .where(or_(ContentBlobModel.state == "deleting", and_(_unclaimed(now), ~referenced)))
+            .order_by(ContentBlobModel.updated_at, ContentBlobModel.id)
+            .limit(limit)
+        )
+        return [(row.tenant_id, row.id) for row in await self._session.execute(statement)]
+
+    async def mark_deleting(self, tenant_id: str, blob_id: str, *, now: datetime) -> str | None:
+        """The object key to delete, with the row marked deleting; None if the
+        row is claimed, referenced or gone. Commit before deleting the object."""
+        locked = (
+            await self._session.execute(
+                select(ContentBlobModel.state, ContentBlobModel.object_key)
+                .where(
+                    ContentBlobModel.id == blob_id,
+                    ContentBlobModel.tenant_id == tenant_id,
+                    or_(ContentBlobModel.state == "deleting", _unclaimed(now)),
+                )
+                .with_for_update()
+            )
+        ).one_or_none()
+        if locked is None:
+            return None
+        if locked.state == "deleting":
+            return locked.object_key
+        # A second statement, on purpose: an upload that committed while this
+        # one waited for the lock is visible to it, but not to the statement
+        # that did the waiting.
+        referenced = await self._session.scalar(
+            select(ContentAssetModel.id)
+            .where(ContentAssetModel.tenant_id == tenant_id, ContentAssetModel.blob_id == blob_id)
+            .limit(1)
+        )
+        if referenced is not None:
+            return None
+        await self._session.execute(
+            update(ContentBlobModel)
+            .where(ContentBlobModel.id == blob_id, ContentBlobModel.tenant_id == tenant_id)
+            .values(state="deleting", claimed_until=None, updated_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        return locked.object_key
+
+    async def remove(self, tenant_id: str, blob_id: str) -> None:
+        """Drops a deleting row, once its object is gone."""
+        await self._session.execute(
+            delete(ContentBlobModel)
+            .where(
+                ContentBlobModel.id == blob_id,
+                ContentBlobModel.tenant_id == tenant_id,
+                ContentBlobModel.state == "deleting",
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+
+def _unclaimed(now: datetime):
+    return or_(ContentBlobModel.claimed_until.is_(None), ContentBlobModel.claimed_until < now)
