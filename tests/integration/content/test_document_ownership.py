@@ -61,3 +61,13 @@ async def test_ownership_is_stored_and_a_later_save_does_not_change_it():
 
     row = await stored(asset.id)
     assert (row.ownership_class, row.owner_user_id) == ("personal", w["student"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner", [None, "operator"])
+async def test_a_students_source_takes_only_their_own_documents(owner):
+    w = await world()
+    ownership = {"ownership_class": "personal", "owner_user_id": w[owner]} if owner else {}
+
+    with pytest.raises(ClientSafeError):
+        await insert(document(w, "private_source", **ownership))
