@@ -139,8 +139,8 @@ class SqlAlchemyBlobRepository:
         )
         if referenced is not None:
             return None
-        if locked.state == "deleting":
-            return locked.object_key
+        # updated_at orders the sweep, so a row whose object keeps failing to
+        # delete goes to the back and doesn't crowd out the rest.
         await self._session.execute(
             update(ContentBlobModel)
             .where(ContentBlobModel.id == blob_id, ContentBlobModel.tenant_id == tenant_id)

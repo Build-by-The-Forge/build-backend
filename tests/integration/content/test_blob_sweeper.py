@@ -46,6 +46,11 @@ async def reference(w: dict, blob_id: str) -> None:
         await session.commit()
 
 
+async def touched(blob_id: str) -> datetime:
+    async with SessionLocal() as session:
+        return await session.scalar(select(ContentBlobModel.updated_at).where(ContentBlobModel.id == blob_id))
+
+
 def tomorrow() -> datetime:
     return datetime.now(timezone.utc) + timedelta(days=1)
 
@@ -111,6 +116,9 @@ async def test_a_storage_failure_keeps_the_row_for_the_next_pass():
 
     await sweep_blobs(Unavailable(), limit=10_000)
     assert await exists(blob.id)
+    first = await touched(blob.id)
+    await sweep_blobs(Unavailable(), limit=10_000, now=tomorrow())
+    assert await touched(blob.id) > first
 
     await sweep_blobs(InMemoryStorage(), limit=10_000)
     assert not await exists(blob.id)
