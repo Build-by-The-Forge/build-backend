@@ -10,6 +10,8 @@ from app.domain.client_safe import ClientSafeError
 from app.domain.content.enums import AuthorityLevel, ContentSourceType, VisibilityScope
 from app.domain.content.source import ContentSource
 from app.infrastructure.content.unit_of_work import ContentUnitOfWork
+from tests.integration.assessment.test_attempt_api import headers
+from tests.integration.assessment.test_question_api import register_and_authenticate, seed_tenant_context
 
 
 def private_source(tenant_id: str | None, owner_user_id: str | None, **changes) -> ContentSource:
@@ -50,3 +52,53 @@ async def test_a_private_source_is_stored_and_read_back_with_its_owner():
 
     assert (found.visibility, found.owner_user_id, found.tenant_id) == (VisibilityScope.PRIVATE, owner, tenant)
     assert not found.is_accessible_by(tenant_id=tenant)
+
+
+async def save(source: ContentSource) -> str:
+    async with SessionLocal() as session:
+        async with ContentUnitOfWork(session) as uow:
+            await uow.sources.save_source(source)
+    return source.id
+
+
+@pytest.mark.asyncio
+async def test_no_staff_source_route_reaches_a_personal_source(client):
+    admin_id, token = await register_and_authenticate(client, f"ps-admin-{uuid4()}@example.com")
+    tenant_id, slug, _, _ = await seed_tenant_context(admin_id, "admin")
+    admin = headers(token, slug)
+    student_id, _ = await register_and_authenticate(client, f"ps-student-{uuid4()}@example.com")
+    source_id = await save(private_source(tenant_id, student_id))
+
+    listed = client.get("/content/sources", headers=admin, params={"limit": 100}).json()
+    assert source_id not in [item["id"] for item in listed["data"]]
+    assert listed["meta"]["total"] == len(listed["data"])
+
+    reason = {"reason": "tidying"}
+    responses = [
+        client.get(f"/content/sources/{source_id}", headers=admin),
+        client.patch(f"/content/sources/{source_id}", headers=admin, json={"name": "Renamed"}),
+        client.post(f"/content/sources/{source_id}/deprecate", headers=admin, json=reason),
+        client.post(f"/content/sources/{source_id}/revoke", headers=admin, json=reason),
+        client.post(f"/content/sources/{source_id}/activate", headers=admin, json=reason),
+    ]
+    assert [response.status_code for response in responses] == [404] * 5
+
+
+@pytest.mark.asyncio
+async def test_staff_cannot_create_a_private_source(client):
+    admin_id, token = await register_and_authenticate(client, f"ps-admin-{uuid4()}@example.com")
+    _, slug, _, _ = await seed_tenant_context(admin_id, "admin")
+
+    response = client.post(
+        "/content/sources",
+        headers=headers(token, slug),
+        json={
+            "code": f"PRIV-{uuid4().hex[:8]}",
+            "name": "Not a staff thing",
+            "source_type": "course_material",
+            "authority_level": "user_provided",
+            "visibility": "private",
+        },
+    )
+
+    assert response.status_code == 409

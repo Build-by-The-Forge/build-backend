@@ -29,8 +29,13 @@ PLATFORM_WRITE_REFUSED = "platform content sources cannot be created or changed 
 def _visible_source(source: ContentSource | None, context: TenantContext) -> ContentSource:
     """The source, if it exists for the caller: their tenant's or a platform
     source. Another tenant's source is answered exactly like a missing one
-    (404), on reads and writes alike (P3-1 PR 3b)."""
-    if source is None or (source.visibility != VisibilityScope.PLATFORM and source.tenant_id != context.tenant_id):
+    (404), on reads and writes alike (P3-1 PR 3b). So is a student's personal
+    source, to staff too."""
+    if (
+        source is None
+        or source.visibility == VisibilityScope.PRIVATE
+        or (source.visibility != VisibilityScope.PLATFORM and source.tenant_id != context.tenant_id)
+    ):
         raise ClientHTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="content source not found")
     return source
 

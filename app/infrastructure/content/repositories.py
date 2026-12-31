@@ -64,7 +64,8 @@ class SqlAlchemyContentSourceRepository(ContentSourceRepository):
     ) -> tuple[list[ContentSource], int]:
         base_query = select(ContentSourceModel)
 
-        conditions = []
+        # A student's personal source is never listed here, whoever asks.
+        conditions = [ContentSourceModel.visibility != VisibilityScope.PRIVATE.value]
         if tenant_id is not None:
             if include_platform:
                 conditions.append(
