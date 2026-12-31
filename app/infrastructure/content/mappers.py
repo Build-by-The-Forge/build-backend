@@ -30,6 +30,7 @@ def content_source_to_model(source: ContentSource, model: ContentSourceModel | N
     model.isbn_or_doi = source.isbn_or_doi
     model.source_url = source.source_url
     model.trust_policy = source.trust_policy
+    model.owner_user_id = source.owner_user_id
     model.created_by = source.created_by
     model.created_by_email = source.created_by_email
     model.created_at = source.created_at
@@ -58,6 +59,7 @@ def content_source_model_to_domain(model: ContentSourceModel) -> ContentSource:
         isbn_or_doi=model.isbn_or_doi,
         source_url=model.source_url,
         trust_policy=dict(model.trust_policy) if model.trust_policy else {},
+        owner_user_id=model.owner_user_id,
         created_at=model.created_at,
         updated_at=model.updated_at,
     )

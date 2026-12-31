@@ -47,6 +47,8 @@ class VisibilityScope(StrEnum):
     DEPARTMENT = "department"
     PROGRAMME = "programme"
     COURSE_ONLY = "course_only"
+    # A student's own source: only its owner's routes reach it.
+    PRIVATE = "private"
 
 
 class AssetStatus(StrEnum):
