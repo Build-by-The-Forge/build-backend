@@ -1,5 +1,6 @@
 """A student's upload, whose bytes live in a shared blob, is scanned and
-released from quarantine like any other document."""
+released from quarantine like any other document. On PostgreSQL: the worker's
+scan pass needs it."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -14,7 +15,7 @@ from tests.integration.content.test_classification import world
 from tests.integration.content.test_student_upload import pdf, send, service
 from tests.integration.content.uploads import InMemoryStorage
 
-pytestmark = pytest.mark.real_scanning
+pytestmark = [pytest.mark.asyncio(loop_scope="session"), pytest.mark.real_scanning]
 
 
 class Scanner:
@@ -26,7 +27,6 @@ class Scanner:
         return Verdict(self.clean, None if self.clean else "Eicar-Test-Signature", "ClamAV 1.4.1", "27450")
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("clean", "expected"), [(True, ("uploaded", "accepted")), (False, ("rejected", "rejected"))])
 async def test_a_students_upload_reaches_a_scan_verdict(monkeypatch, clean, expected):
     w, storage, data, scanner = await world(), InMemoryStorage(), pdf(), Scanner(clean)
@@ -50,7 +50,6 @@ async def test_a_students_upload_reaches_a_scan_verdict(monkeypatch, clean, expe
     assert (status, verdict) == expected
 
 
-@pytest.mark.asyncio
 async def test_a_deleted_document_is_skipped_rather_than_stalling_the_queue(monkeypatch):
     w, storage, scanner = await world(), InMemoryStorage(), Scanner(True)
     asset_id = (await send(service(storage), w, pdf())).asset.id
