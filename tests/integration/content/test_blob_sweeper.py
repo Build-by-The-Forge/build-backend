@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.db.session import SessionLocal
 from app.domain.content.storage import ObjectStorageUnavailableError
+from app.infrastructure.content.blob_repository import SqlAlchemyBlobRepository
 from app.infrastructure.content.blob_sweeper import sweep_blobs
 from app.infrastructure.db.models.content import ContentAssetModel, ContentBlobModel
 from tests.integration.content.test_blob_claim import activate, claim, later, new_sha, set_state
@@ -127,3 +128,15 @@ async def test_a_referenced_row_left_deleting_keeps_its_object():
     await sweep_blobs(storage, limit=10_000, now=tomorrow())
 
     assert await exists(blob.id) and blob.object_key in storage.objects
+
+
+@pytest.mark.asyncio
+async def test_a_claimed_row_cannot_be_marked_deleting():
+    w = await world()
+    blob = await claim(w["tenant"], new_sha(), until=later(1))
+
+    async with SessionLocal() as session:
+        marked = await SqlAlchemyBlobRepository(session).mark_deleting(w["tenant"], blob.id, now=datetime.now(timezone.utc))
+        await session.commit()
+
+    assert marked is None
