@@ -10,6 +10,9 @@ class ContentSourceRepository(Protocol):
     async def save_source(self, source: ContentSource) -> ContentSource:
         raise NotImplementedError
 
+    async def ensure_personal_source(self, *, tenant_id: str, user_id: str, user_email: str) -> ContentSource:
+        raise NotImplementedError
+
     async def get_source_by_id(self, source_id: str) -> ContentSource | None:
         raise NotImplementedError
 

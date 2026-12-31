@@ -455,7 +455,7 @@ class ContentAssetUploadService:
                 raise ContentNotFoundError("asset not found")
             ensure_tenant_may_write(parent.tenant_id, tenant_id, what="asset")
             source = await uow.sources.get_source_by_id(parent.source_id)
-        if source is None or source.tenant_id != tenant_id:
+        if source is None or source.tenant_id != tenant_id or source.visibility == VisibilityScope.PRIVATE:
             raise ContentNotFoundError("asset not found")
         if source.status == SourceStatus.REVOKED:
             raise UploadSourceRevokedError("the source is revoked")
@@ -512,8 +512,9 @@ class ContentAssetUploadService:
                 raise UploadSourceNotFoundError("no such source")
             if source.visibility == VisibilityScope.PLATFORM:
                 raise PlatformSourceUploadNotSupportedError("uploads to platform-scoped sources are not supported")
-            if source.tenant_id != tenant_id:
-                # Indistinguishable from a missing source (design section 1).
+            if source.tenant_id != tenant_id or source.visibility == VisibilityScope.PRIVATE:
+                # Indistinguishable from a missing source (design section 1). A
+                # student's personal source is not a staff upload target.
                 raise UploadSourceNotFoundError("no such source")
             if source.status == SourceStatus.REVOKED:
                 raise UploadSourceRevokedError("the source is revoked")

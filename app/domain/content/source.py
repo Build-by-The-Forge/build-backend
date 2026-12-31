@@ -36,6 +36,7 @@ class ContentSource:
     isbn_or_doi: str | None = None
     source_url: str | None = None
     trust_policy: dict[str, Any] = field(default_factory=dict)
+    owner_user_id: str | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     _events: list[DomainEvent] = field(default_factory=list, repr=False)
@@ -61,6 +62,7 @@ class ContentSource:
         source_url: str | None = None,
         trust_policy: dict[str, Any] | None = None,
         source_id: str | None = None,
+        owner_user_id: str | None = None,
     ) -> ContentSource:
         clean_code = code.strip().upper()
         if not clean_code:
@@ -86,6 +88,10 @@ class ContentSource:
         # Invariant 2: Non-platform visibility scopes require tenant_id
         if vis != VisibilityScope.PLATFORM and not tenant_id:
             raise ClientSafeError(f"visibility scope '{vis.value}' requires a valid tenant_id")
+
+        # A private source has an owner, and only a private one does (ck_content_sources_owner).
+        if (vis == VisibilityScope.PRIVATE) != bool(owner_user_id):
+            raise ClientSafeError("a private content source needs an owner, and only a private one has one")
 
         # Invariant 3: Specific sub-tenant visibility requirements
         if vis == VisibilityScope.FACULTY and not faculty_id:
@@ -120,6 +126,7 @@ class ContentSource:
             isbn_or_doi=isbn_or_doi.strip() if isbn_or_doi else None,
             source_url=source_url.strip() if source_url else None,
             trust_policy=dict(trust_policy) if trust_policy is not None else {},
+            owner_user_id=owner_user_id,
             created_at=now,
             updated_at=now,
         )
