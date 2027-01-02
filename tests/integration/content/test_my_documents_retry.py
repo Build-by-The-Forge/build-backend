@@ -101,6 +101,8 @@ async def test_retries_of_one_document_are_limited_each_day(client, campus, monk
             second.status, second.is_retryable, second.attempt_count = "failed", True, second.max_attempts
     await failed_asset(asset_id)
 
+    offered = [client.get(f"/content/my-documents/{i}", headers=ada).json()["data"]["ingestion"] for i in (asset_id, other)]
+    assert [each["retry_available"] for each in offered] == [False, True]  # not offered once used up
     limited = retry(client, ada, asset_id)
 
     assert (limited.status_code, limited.json()["error"]["code"]) == (429, "RATE_LIMITED")

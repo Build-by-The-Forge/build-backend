@@ -82,7 +82,8 @@ def _request_id(request: Request) -> str | None:
 async def _documents(reader: Reader, assets: list[ContentAsset]) -> list[Document]:
     failed = {asset.id for asset in assets if asset.ingestion_status is IngestionStatus.FAILED}
     jobs = await read_service.latest_jobs(reader, failed)
-    return [Document.from_domain(asset, jobs.get(asset.id)) for asset in assets]
+    used_up = await retry_service.used_up(reader.user_id, {asset_id for asset_id, job in jobs.items() if job.owner_may_retry})
+    return [Document.from_domain(asset, jobs.get(asset.id), retries_left=asset.id not in used_up) for asset in assets]
 
 
 def _not_found(request: Request) -> JSONResponse:

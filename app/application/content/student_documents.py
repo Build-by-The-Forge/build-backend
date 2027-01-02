@@ -120,6 +120,18 @@ class StudentDocumentRetryService:
         self._event_bus = event_bus or EventBus()
         self._clock = clock
 
+    async def used_up(self, user_id: str, asset_ids: set[str]) -> set[str]:
+        """Which of these the owner has no retries left for today."""
+        if not asset_ids:
+            return set()
+        midnight = datetime.combine(self._clock().date(), time.min, tzinfo=timezone.utc)
+        async with self._uow_factory() as uow:
+            return {asset_id for asset_id in asset_ids if await self._limit_reached(uow, user_id, asset_id, midnight)}
+
+    async def _limit_reached(self, uow: ContentUnitOfWorkPort, user_id: str, asset_id: str, midnight: datetime) -> bool:
+        # The day's retries are the runs the owner started for this document.
+        return await uow.jobs.count_reruns(asset_id, created_by=user_id, since=midnight) >= self._retries_per_day()
+
     async def retry(self, *, tenant_id: str, user_id: str, asset_id: str, correlation_id: str | None = None) -> None:
         """Starts a new run of a failed document. While an earlier retry is
         still under way this does nothing."""
@@ -134,10 +146,9 @@ class StudentDocumentRetryService:
             if not job.owner_may_retry:
                 raise DocumentNotRetryableError
 
-            # The day's retries are the runs the owner started for this document.
             now = self._clock()
             midnight = datetime.combine(now.date(), time.min, tzinfo=timezone.utc)
-            if await uow.jobs.count_reruns(asset_id, created_by=user_id, since=midnight) >= self._retries_per_day():
+            if await self._limit_reached(uow, user_id, asset_id, midnight):
                 raise RetryLimitReachedError(int((midnight + timedelta(days=1) - now).total_seconds()))
 
             await ReprocessAssetHandler(uow, self._event_bus, bucket=self._bucket()).handle(
