@@ -3,7 +3,9 @@
 import pytest
 from sqlalchemy import select
 
+from app.application.content.job_handlers import queue_accepted_upload
 from app.bootstrap.container import sqlalchemy_content_uow
+from app.core.config import settings
 from app.db.session import SessionLocal
 from app.infrastructure.content.scope_assignments import SqlAlchemyScopeAssignmentRepository
 from app.infrastructure.db.models.content import ContentScopeAssignmentModel
@@ -46,3 +48,28 @@ async def test_a_new_documents_first_scope_is_not_a_lowering():
     async with SessionLocal() as session:
         pending = await SqlAlchemyScopeAssignmentRepository(session).pending_lowerings(w["tenant"])
     assert pending == {asset_id}  # from the second
+
+
+@pytest.mark.asyncio
+async def test_an_accepted_upload_gets_its_job_and_its_personal_scope(monkeypatch):
+    w = await world()
+    monkeypatch.setattr(settings, "object_storage_bucket", "build-documents")
+    asset_id = await uploaded(w)
+
+    async with sqlalchemy_content_uow() as uow:
+        job = await queue_accepted_upload(uow, asset_id, bucket="build-documents")
+
+    assert job is not None and (job.status.value, job.created_by) == ("queued", w["student"])
+    async with sqlalchemy_content_uow() as uow:
+        assert (await uow.assets.get_asset_by_id(asset_id)).ingestion_status.value == "queued"
+    assert await assignments(asset_id) == [("personal", 1, False)]
+
+
+@pytest.mark.asyncio
+async def test_a_staff_document_is_not_queued_by_its_scan():
+    w = await world()
+
+    async with sqlalchemy_content_uow() as uow:
+        assert await queue_accepted_upload(uow, w["assets"][0], bucket="build-documents") is None
+
+    assert await assignments(w["assets"][0]) == []
