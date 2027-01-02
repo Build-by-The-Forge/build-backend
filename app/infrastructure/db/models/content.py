@@ -656,7 +656,10 @@ class ContentScopeAssignmentModel(Base):
         UniqueConstraint("tenant_id", "asset_id", "version", name="uq_content_scope_assignments_version"),
         CheckConstraint("scope IN ('institutional', 'personal', 'unknown')", name="ck_content_scope_assignments_scope"),
         CheckConstraint("version > 0", name="ck_content_scope_assignments_version"),
-        CheckConstraint("lowers = (scope <> 'institutional')", name="ck_content_scope_assignments_lowers"),
+        CheckConstraint(
+            "lowers = (scope <> 'institutional') OR (NOT lowers AND scope = 'personal' AND version = 1)",
+            name="ck_content_scope_assignments_lowers",
+        ),
         CheckConstraint("length(trim(reason)) > 0", name="ck_content_scope_assignments_reason"),
         CheckConstraint("state IN ('pending', 'acknowledged', 'superseded')", name="ck_content_scope_assignments_state"),
         CheckConstraint("(state = 'pending') = (settled_at IS NULL)", name="ck_content_scope_assignments_settled"),
