@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 import app.worker as worker
 from app.api.ai import pending_lowerings
+from app.application.content import job_handlers
 from app.application.content.job_commands import ReprocessAssetCommand
 from app.application.content.job_handlers import ReprocessAssetHandler
 from app.application.content.student_documents import (
@@ -177,20 +178,27 @@ async def runs(asset_id: str) -> list[tuple[int, str]]:
         return [tuple(row) for row in result.all()]
 
 
-async def test_a_deletion_waits_for_a_staff_reprocess_and_ends_its_run(monkeypatch):
+async def test_a_deletion_cant_slip_between_a_staff_reprocess_reading_and_saving(monkeypatch):
     w, asset_id = await scanned_document(monkeypatch)
+    original = job_handlers.require_scanned
+    deleting: list[asyncio.Task] = []
 
+    async def delete_meanwhile(uow, asset):
+        # The handler has read the document and not yet written anything.
+        deleting.append(asyncio.create_task(delete(w, asset_id)))
+        done, _ = await asyncio.wait(deleting, timeout=1)
+        assert not done  # the read holds the document's lock
+        await original(uow, asset)
+
+    monkeypatch.setattr(job_handlers, "require_scanned", delete_meanwhile)
     async with sqlalchemy_content_uow() as uow:
         command = ReprocessAssetCommand(asset_id=asset_id, tenant_id=w["tenant"], created_by=w["student"])
         await ReprocessAssetHandler(uow, bucket=BUCKET).handle(command)
-        deleting = asyncio.create_task(delete(w, asset_id))
-        done, _ = await asyncio.wait({deleting}, timeout=1)
-        assert not done  # it waits for the document's lock
-    await asyncio.wait_for(deleting, timeout=10)
+    await asyncio.wait_for(deleting[0], timeout=10)
 
     async with SessionLocal() as session:
         assert (await session.get(ContentAssetModel, asset_id)).status == "deleted"
-    assert await runs(asset_id) == [(1, "failed")]
+    assert await runs(asset_id) == [(1, "failed")]  # the reprocess's run was ended with it
 
 
 async def test_two_retries_at_once_start_one_run(monkeypatch):
