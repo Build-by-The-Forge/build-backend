@@ -179,6 +179,20 @@ class SqlAlchemyContentReadRepository:
         model = (await self._session.execute(statement)).scalar_one_or_none()
         return content_asset_model_to_domain(model) if model is not None else None
 
+    async def latest_jobs(self, reader: Reader, asset_ids: set[str]) -> dict[str, ContentIngestionJob]:
+        statement = (
+            select(ContentIngestionJobModel)
+            .where(
+                ContentIngestionJobModel.asset_id.in_(
+                    select(ContentAssetModel.id).where(ContentAssetModel.id.in_(sorted(asset_ids)), readable(reader))
+                )
+            )
+            .order_by(ContentIngestionJobModel.run_number, ContentIngestionJobModel.created_at)
+        )
+        models = (await self._session.execute(statement)).scalars().all()
+        # Later runs overwrite earlier ones.
+        return {model.asset_id: content_job_model_to_domain(model) for model in models}
+
     async def list_jobs(
         self,
         reader: Reader,

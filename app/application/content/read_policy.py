@@ -120,6 +120,10 @@ class ContentReadPort(Protocol):
 
     async def get_own_document(self, reader: Reader, asset_id: str) -> ContentAsset | None: ...
 
+    async def latest_jobs(self, reader: Reader, asset_ids: set[str]) -> dict[str, ContentIngestionJob]:
+        """Each readable document's latest run, by asset id; none for a document never queued."""
+        ...
+
     async def list_jobs(
         self,
         reader: Reader,
@@ -173,6 +177,12 @@ class ContentReadService:
         """None for anything that isn't the reader's own, whatever the reason."""
         async with self._port_factory() as port:
             return await port.get_own_document(reader, asset_id)
+
+    async def latest_jobs(self, reader: Reader, asset_ids: set[str]) -> dict[str, ContentIngestionJob]:
+        if not asset_ids:
+            return {}
+        async with self._port_factory() as port:
+            return await port.latest_jobs(reader, asset_ids)
 
     async def list_jobs(
         self,

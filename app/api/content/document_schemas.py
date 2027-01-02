@@ -6,7 +6,10 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, field_validator
 
+from app.domain.content.ai_report import public_failure_message, safe_error_code
 from app.domain.content.asset import ContentAsset
+from app.domain.content.enums import IngestionStatus
+from app.domain.content.job import ContentIngestionJob
 
 
 class Ingestion(BaseModel):
@@ -14,6 +17,23 @@ class Ingestion(BaseModel):
     retry_available: bool = False
     failure_code: str | None = None
     failure_message: str | None = None
+
+    @classmethod
+    def from_domain(cls, asset: ContentAsset, job: ContentIngestionJob | None) -> Ingestion:
+        """``job`` is the document's latest run; only a failure needs it."""
+        failed = asset.ingestion_status is IngestionStatus.FAILED
+        if not failed or job is None or job.status is not IngestionStatus.FAILED:
+            return cls(status=asset.ingestion_status.value)
+        if job.retries_automatically:
+            # Another attempt is coming without the student doing anything.
+            return cls(status=IngestionStatus.QUEUED.value)
+        code = safe_error_code(job.error_code)
+        return cls(
+            status=IngestionStatus.FAILED.value,
+            retry_available=job.owner_may_retry,
+            failure_code=code,
+            failure_message=public_failure_message(code),
+        )
 
 
 class Publication(BaseModel):
@@ -47,7 +67,7 @@ class Document(BaseModel):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
     @classmethod
-    def from_domain(cls, asset: ContentAsset) -> Document:
+    def from_domain(cls, asset: ContentAsset, job: ContentIngestionJob | None = None) -> Document:
         return cls(
             id=asset.id,
             source_id=asset.source_id,
@@ -55,7 +75,7 @@ class Document(BaseModel):
             mime_type=asset.mime_type,
             size_bytes=asset.file_size_bytes,
             content_sha256=asset.content_sha256,
-            ingestion=Ingestion(status=asset.ingestion_status.value),
+            ingestion=Ingestion.from_domain(asset, job),
             created_at=asset.created_at,
             updated_at=asset.updated_at,
         )

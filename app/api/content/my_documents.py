@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from app.api.content.document_schemas import Document
 from app.api.content.reading import Caller, read_service, reading
 from app.api.content.upload_body import received_upload
+from app.application.content.read_policy import Reader
 from app.application.content.student_upload import StudentDocumentUploadService
 from app.application.content.upload import DuplicateContentError, UploadError
 from app.bootstrap.container import build_container, shared_auth_throttle
@@ -23,6 +24,8 @@ from app.core.authorization import Permission
 from app.core.config import settings
 from app.core.dependencies import release_connection
 from app.core.exceptions import RateLimitedError, error_response, public_message
+from app.domain.content.asset import ContentAsset
+from app.domain.content.enums import IngestionStatus
 
 router = APIRouter(prefix="/my-documents", tags=["my-documents"])
 upload_service = build_container().get(StudentDocumentUploadService)
@@ -65,6 +68,12 @@ _REFUSED_FIELDS = {
 
 def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
+
+
+async def _documents(reader: Reader, assets: list[ContentAsset]) -> list[Document]:
+    failed = {asset.id for asset in assets if asset.ingestion_status is IngestionStatus.FAILED}
+    jobs = await read_service.latest_jobs(reader, failed)
+    return [Document.from_domain(asset, jobs.get(asset.id)) for asset in assets]
 
 
 def _success(request: Request, document: Document, status_code: int) -> JSONResponse:
@@ -132,7 +141,9 @@ async def upload_my_document(
     except UploadError as exc:
         return _refused(request, exc)
     status_code = status.HTTP_201_CREATED if result.created else status.HTTP_200_OK
-    return _success(request, Document.from_domain(result.asset), status_code)
+    # A replayed upload can answer with a document that has since failed.
+    (document,) = await _documents(caller.reader, [result.asset])
+    return _success(request, document, status_code)
 
 
 @router.get("")
@@ -154,7 +165,7 @@ async def list_my_documents(
     return JSONResponse(
         content={
             "success": True,
-            "data": [Document.from_domain(asset).model_dump(mode="json") for asset in assets],
+            "data": [document.model_dump(mode="json") for document in await _documents(caller.reader, assets)],
             "error": None,
             "meta": {"request_id": _request_id(request), "pagination": {"total": total, "limit": limit, "offset": offset}},
         }
@@ -170,4 +181,5 @@ async def get_my_document(
     asset = await read_service.get_own_document(caller.reader, asset_id)
     if asset is None:
         return error_response(request, status.HTTP_404_NOT_FOUND, "RESOURCE_NOT_FOUND", "Resource not found")
-    return _success(request, Document.from_domain(asset), status.HTTP_200_OK)
+    (document,) = await _documents(caller.reader, [asset])
+    return _success(request, document, status.HTTP_200_OK)

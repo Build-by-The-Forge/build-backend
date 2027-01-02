@@ -586,6 +586,16 @@ class ContentIngestionJob:
         new_job.queue()
         return new_job
 
+    @property
+    def retries_automatically(self) -> bool:
+        """The worker will still make another attempt by itself."""
+        return self.status == IngestionStatus.FAILED and self.is_retryable and self.attempt_count < self.max_attempts
+
+    @property
+    def owner_may_retry(self) -> bool:
+        """A failure that could pass on another try, with the worker's own attempts used up."""
+        return self.status == IngestionStatus.FAILED and self.is_retryable and self.attempt_count >= self.max_attempts
+
     def touch(self) -> None:
         self.updated_at = datetime.now(timezone.utc)
 
