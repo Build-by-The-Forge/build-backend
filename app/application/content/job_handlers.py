@@ -164,7 +164,8 @@ class CreateIngestionJobHandler:
         self._bucket = bucket
 
     async def handle(self, cmd: CreateIngestionJobCommand) -> ContentIngestionJob:
-        asset = owned_asset(await self._uow.assets.get_asset_by_id(cmd.asset_id), cmd.tenant_id, cmd.asset_id)
+        # Locked: saving a copy read before a deletion would bring the document back.
+        asset = owned_asset(await self._uow.assets.lock_asset(cmd.asset_id), cmd.tenant_id, cmd.asset_id)
         await require_managed_storage(self._uow, asset, self._bucket)
         await require_scanned(self._uow, asset)
 
@@ -248,7 +249,7 @@ class ReprocessAssetHandler:
         self._bucket = bucket
 
     async def handle(self, cmd: ReprocessAssetCommand) -> ContentIngestionJob:
-        asset = owned_asset(await self._uow.assets.get_asset_by_id(cmd.asset_id), cmd.tenant_id, cmd.asset_id)
+        asset = owned_asset(await self._uow.assets.lock_asset(cmd.asset_id), cmd.tenant_id, cmd.asset_id)
         await require_managed_storage(self._uow, asset, self._bucket)
         await require_scanned(self._uow, asset)
 

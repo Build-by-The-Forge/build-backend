@@ -5,9 +5,14 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, update
 
-from app.application.content.job_handlers import queue_accepted_upload
+from app.application.content.access import ContentNotFoundError
+from app.application.content.asset_commands import RevokeContentAssetCommand
+from app.application.content.asset_handlers import RevokeContentAssetHandler
+from app.application.content.job_commands import CreateIngestionJobCommand, ReprocessAssetCommand
+from app.application.content.job_handlers import CreateIngestionJobHandler, ReprocessAssetHandler, queue_accepted_upload
 from app.bootstrap.container import sqlalchemy_content_uow
 from app.db.session import SessionLocal
+from app.domain.client_safe import ClientSafeError
 from app.infrastructure.db.models.content import (
     ContentAssetModel,
     ContentBlobModel,
@@ -160,3 +165,29 @@ async def test_released_bytes_never_go_below_nothing(client, campus):  # noqa: F
     assert delete(client, ada, asset_id).status_code == 200
 
     assert (await one(ContentUploadUsageModel, ContentUploadUsageModel.owner_user_id == owner)).stored_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_no_staff_action_brings_it_back(client, campus):  # noqa: F811
+    ada = campus["ada"]
+    asset_id = uploaded(client, ada)
+    tenant, owner = (asset := await asset_of(asset_id)).tenant_id, asset.owner_user_id
+    assert delete(client, ada, asset_id).status_code == 200
+
+    of_it = {"asset_id": asset_id, "tenant_id": tenant, "created_by": owner}
+    actions = [
+        (lambda uow: ReprocessAssetHandler(uow, bucket=BUCKET), ReprocessAssetCommand(**of_it), ClientSafeError),
+        (lambda uow: CreateIngestionJobHandler(uow, bucket=BUCKET), CreateIngestionJobCommand(**of_it), ClientSafeError),
+        (
+            RevokeContentAssetHandler,
+            RevokeContentAssetCommand(asset_id=asset_id, reason="withdrawn", revoked_by=owner, tenant_id=tenant),
+            ContentNotFoundError,
+        ),
+    ]
+    for handler, command, refusal in actions:
+        with pytest.raises(refusal):
+            async with sqlalchemy_content_uow() as uow:
+                await handler(uow).handle(command)
+
+    gone = await asset_of(asset_id)
+    assert (gone.status, gone.blob_id) == ("deleted", None)
