@@ -26,7 +26,7 @@ def content_job_to_model(job: ContentIngestionJob, model: ContentIngestionJobMod
     model.completed_at = job.completed_at
     model.metrics = dict(job.metrics)
     model.attempt_history = list(job.attempt_history)
-    model.correlation_id = job.correlation_id
+    model.correlation_id = job.correlation_id[:100] if job.correlation_id else None  # the column's length
     model.external_task_id = job.external_task_id
     model.last_dispatched_at = job.last_dispatched_at
     model.last_callback_at = job.last_callback_at

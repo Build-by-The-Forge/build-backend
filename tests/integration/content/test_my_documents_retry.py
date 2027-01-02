@@ -119,3 +119,16 @@ async def test_a_revoked_document_is_not_processed_again(client, campus):  # noq
 
     assert retry(client, ada, asset_id).status_code == 404
     assert await runs(asset_id) == [(1, "failed")]
+
+
+@pytest.mark.asyncio
+async def test_a_long_request_id_is_cut_to_fit(client, campus):  # noqa: F811
+    ada = campus["ada"]
+    asset_id = await scanned_and_failed(client, ada)
+
+    assert retry(client, {**ada, "X-Request-ID": "r" * 128}, asset_id).status_code == 200
+
+    model = ContentIngestionJobModel
+    async with SessionLocal() as session:
+        run = await session.execute(select(model.correlation_id).where(model.asset_id == asset_id, model.run_number == 2))
+    assert run.scalar_one() == "r" * 100
