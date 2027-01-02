@@ -35,12 +35,6 @@ implementation_gaps:
   summary: The 60-second read limit makes large uploads fail on slower connections
   closes_in: M3-D
   evidence: 'Calculated: 25 MiB in 60 s needs 3.5 Mbit/s. Measured in M3-D.'
-- id: G-12
-  severity: Medium
-  summary: Retry available has no student action
-  closes_in: M3-D
-  findings:
-  - missing_route POST /content/my-documents/{asset_id}/retry
 - id: G-13
   severity: Medium
   summary: No route returns a document to a student
@@ -167,6 +161,9 @@ closed:
 - id: G-40
   summary: Uploads weren't scanned, so no document was quarantined or rejected before processing
   proof: pg_smoke/test_scanning.py::test_a_new_document_is_quarantined_with_a_pending_scan_and_gets_no_job
+- id: G-12
+  summary: Retry available had no student action
+  proof: tests/integration/content/test_my_documents_retry.py::test_a_student_retries_a_failed_document
 - id: G-28
   summary: No record of a student's programme, level or courses
   proof: tests/integration/academic/test_academic_profile.py::test_a_save_reads_back_with_department_and_faculty_from_the_programme

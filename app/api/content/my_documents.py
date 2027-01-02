@@ -1,4 +1,4 @@
-"""A student's own documents (M3-D): upload, list and get.
+"""A student's own documents (M3-D): upload, list, get and retry.
 
 Private to their owner: reads go through the one read policy, narrowed to the
 caller's own personal documents, so anything else is a 404.
@@ -17,6 +17,12 @@ from app.api.content.document_schemas import Document
 from app.api.content.reading import Caller, read_service, reading
 from app.api.content.upload_body import received_upload
 from app.application.content.read_policy import Reader
+from app.application.content.student_documents import (
+    DocumentNotFoundError,
+    DocumentNotRetryableError,
+    RetryLimitReachedError,
+    StudentDocumentRetryService,
+)
 from app.application.content.student_upload import StudentDocumentUploadService
 from app.application.content.upload import DuplicateContentError, UploadError
 from app.bootstrap.container import build_container, shared_auth_throttle
@@ -29,6 +35,7 @@ from app.domain.content.enums import IngestionStatus
 
 router = APIRouter(prefix="/my-documents", tags=["my-documents"])
 upload_service = build_container().get(StudentDocumentUploadService)
+retry_service = build_container().get(StudentDocumentRetryService)
 throttle = shared_auth_throttle()
 
 # The service's codes that the contract states otherwise.
@@ -74,6 +81,18 @@ async def _documents(reader: Reader, assets: list[ContentAsset]) -> list[Documen
     failed = {asset.id for asset in assets if asset.ingestion_status is IngestionStatus.FAILED}
     jobs = await read_service.latest_jobs(reader, failed)
     return [Document.from_domain(asset, jobs.get(asset.id)) for asset in assets]
+
+
+def _not_found(request: Request) -> JSONResponse:
+    return error_response(request, status.HTTP_404_NOT_FOUND, "RESOURCE_NOT_FOUND", "Resource not found")
+
+
+async def _one_document(request: Request, reader: Reader, asset_id: str) -> JSONResponse:
+    asset = await read_service.get_own_document(reader, asset_id)
+    if asset is None:
+        return _not_found(request)
+    (document,) = await _documents(reader, [asset])
+    return _success(request, document, status.HTTP_200_OK)
 
 
 def _success(request: Request, document: Document, status_code: int) -> JSONResponse:
@@ -178,8 +197,28 @@ async def get_my_document(
     request: Request,
     caller: Caller = Depends(reading(Permission.CONTENT_DOCUMENT_OWN)),
 ) -> JSONResponse:
-    asset = await read_service.get_own_document(caller.reader, asset_id)
-    if asset is None:
-        return error_response(request, status.HTTP_404_NOT_FOUND, "RESOURCE_NOT_FOUND", "Resource not found")
-    (document,) = await _documents(caller.reader, [asset])
-    return _success(request, document, status.HTTP_200_OK)
+    return await _one_document(request, caller.reader, asset_id)
+
+
+@router.post("/{asset_id}/retry")
+async def retry_my_document(
+    asset_id: str,
+    request: Request,
+    caller: Caller = Depends(reading(Permission.CONTENT_DOCUMENT_OWN)),
+) -> JSONResponse:
+    """Process a failed document again, when ``ingestion.retry_available``."""
+    context = caller.context
+    try:
+        await retry_service.retry(
+            tenant_id=context.tenant_id,
+            user_id=context.user_id,
+            asset_id=asset_id,
+            correlation_id=_request_id(request),
+        )
+    except DocumentNotFoundError:
+        return _not_found(request)
+    except DocumentNotRetryableError:
+        return error_response(request, status.HTTP_409_CONFLICT, "INGESTION_NOT_RETRYABLE", "This document can't be retried.")
+    except RetryLimitReachedError as exc:
+        raise RateLimitedError(exc.retry_after) from exc
+    return await _one_document(request, caller.reader, asset_id)

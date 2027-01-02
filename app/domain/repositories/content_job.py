@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 
 from app.domain.content.enums import IngestionStatus
@@ -20,6 +21,10 @@ class ContentIngestionJobRepository(Protocol):
         raise NotImplementedError
 
     async def get_latest_job_for_asset(self, asset_id: str) -> ContentIngestionJob | None:
+        raise NotImplementedError
+
+    async def count_reruns(self, asset_id: str, *, created_by: str, since: datetime) -> int:
+        """The runs after the first that this user started for the document."""
         raise NotImplementedError
 
     async def list_jobs_for_asset(self, asset_id: str, limit: int = 50, offset: int = 0) -> tuple[list[ContentIngestionJob], int]:
