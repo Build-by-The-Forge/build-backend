@@ -1,4 +1,4 @@
-"""A student's own documents (M3-D): upload, list, get and retry.
+"""A student's own documents (M3-D): upload, list, get, retry and delete.
 
 Private to their owner: reads go through the one read policy, narrowed to the
 caller's own personal documents, so anything else is a 404.
@@ -21,6 +21,7 @@ from app.application.content.student_documents import (
     DocumentNotFoundError,
     DocumentNotRetryableError,
     RetryLimitReachedError,
+    StudentDocumentDeletionService,
     StudentDocumentRetryService,
 )
 from app.application.content.student_upload import StudentDocumentUploadService
@@ -36,6 +37,7 @@ from app.domain.content.enums import IngestionStatus
 router = APIRouter(prefix="/my-documents", tags=["my-documents"])
 upload_service = build_container().get(StudentDocumentUploadService)
 retry_service = build_container().get(StudentDocumentRetryService)
+deletion_service = build_container().get(StudentDocumentDeletionService)
 throttle = shared_auth_throttle()
 
 # The service's codes that the contract states otherwise.
@@ -80,7 +82,8 @@ def _request_id(request: Request) -> str | None:
 async def _documents(reader: Reader, assets: list[ContentAsset]) -> list[Document]:
     failed = {asset.id for asset in assets if asset.ingestion_status is IngestionStatus.FAILED}
     jobs = await read_service.latest_jobs(reader, failed)
-    return [Document.from_domain(asset, jobs.get(asset.id)) for asset in assets]
+    used_up = await retry_service.used_up(reader.user_id, {asset_id for asset_id, job in jobs.items() if job.owner_may_retry})
+    return [Document.from_domain(asset, jobs.get(asset.id), retries_left=asset.id not in used_up) for asset in assets]
 
 
 def _not_found(request: Request) -> JSONResponse:
@@ -198,6 +201,22 @@ async def get_my_document(
     caller: Caller = Depends(reading(Permission.CONTENT_DOCUMENT_OWN)),
 ) -> JSONResponse:
     return await _one_document(request, caller.reader, asset_id)
+
+
+@router.delete("/{asset_id}")
+async def delete_my_document(
+    asset_id: str,
+    request: Request,
+    caller: Caller = Depends(reading(Permission.CONTENT_DOCUMENT_OWN)),
+) -> JSONResponse:
+    """Delete the caller's document. A repeat after success is a 404."""
+    if await read_service.get_own_document(caller.reader, asset_id) is None:
+        return _not_found(request)
+    try:
+        await deletion_service.delete(tenant_id=caller.context.tenant_id, user_id=caller.context.user_id, asset_id=asset_id)
+    except DocumentNotFoundError:
+        return _not_found(request)
+    return JSONResponse(content={"success": True, "data": {}, "error": None, "meta": {"request_id": _request_id(request)}})
 
 
 @router.post("/{asset_id}/retry")

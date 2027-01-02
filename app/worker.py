@@ -25,6 +25,9 @@ from app.application.content.job_handlers import (
 from app.core.config import settings
 from app.core.metrics import (
     assessment_attempts_finalized_total,
+    content_deletion_deliveries_total,
+    content_deletion_oldest_age_seconds,
+    content_deletions_pending,
     content_in_flight_cap_hits_total,
     content_jobs_due,
     content_oldest_due_job_age_seconds,
@@ -45,11 +48,16 @@ from app.infrastructure.assessment.unit_of_work import AssessmentUnitOfWork
 from app.infrastructure.content.ai_gateway import HttpAIServiceIngestionGateway
 from app.infrastructure.content.blob_sweeper import sweep_blobs
 from app.infrastructure.content.clamav import ClamdScanner, ScannerUnavailable
+from app.infrastructure.content.deletions import SqlAlchemyDocumentDeletionRepository
 from app.infrastructure.content.orphan_sweeper import sweep_orphaned_objects
 from app.infrastructure.content.s3_object_storage import S3ObjectStorage
 from app.infrastructure.content.scan_repository import ScanClaim, SqlAlchemyScanRepository
 from app.infrastructure.content.scope_assignments import SqlAlchemyScopeAssignmentRepository
-from app.infrastructure.content.scope_gateway import HttpScopeAssignmentGateway, ScopeDeliveryError
+from app.infrastructure.content.scope_gateway import (
+    HttpAssetDeletionGateway,
+    HttpScopeAssignmentGateway,
+    ScopeDeliveryError,
+)
 from app.infrastructure.content.unit_of_work import ContentUnitOfWork
 from app.infrastructure.db.models.content import ContentIngestionJobModel
 
@@ -367,6 +375,82 @@ async def run_scope_assignment_pass(stop: asyncio.Event | None = None) -> None:
     await update_scope_backlog_metrics()
 
 
+def _deletion_gateway() -> HttpAssetDeletionGateway:
+    return HttpAssetDeletionGateway(timeout_seconds=settings.worker_scope_timeout_seconds)
+
+
+async def _delete_one(excluded_ids: set[str], claimed_ids: list[str]) -> bool:
+    """Ask the AI service to remove one deleted document's index. The row stays
+    locked across one bounded AI call, and stays pending until it's confirmed."""
+    async with SessionLocal() as session:
+        async with session.begin():
+            await set_transaction_timeouts(session)
+            outbox = SqlAlchemyDocumentDeletionRepository(session)
+            row = await outbox.claim_due(excluded_ids)
+            if row is None:
+                return False
+            claimed_ids.append(row.id)
+            try:
+                await asyncio.wait_for(
+                    _deletion_gateway().delete(tenant_id=row.tenant_id, asset_id=row.asset_id, correlation_id=row.id),
+                    timeout=settings.worker_scope_timeout_seconds + 1,
+                )
+            except (ScopeDeliveryError, TimeoutError) as exc:
+                code = exc.code if isinstance(exc, ScopeDeliveryError) else "AI_SERVICE_TIMEOUT"
+                delay = retry_delay_seconds(
+                    row.attempts + 1, settings.worker_retry_base_seconds, settings.worker_retry_cap_seconds
+                )
+                await outbox.record_failure(row, code, delay)
+                content_deletion_deliveries_total.labels(outcome="failed").inc()
+                logger.warning(
+                    "content_deletion_not_delivered",
+                    deletion_id=row.id,
+                    tenant_id=row.tenant_id,
+                    asset_id=row.asset_id,
+                    attempt=row.attempts + 1,
+                    error_code=code,
+                    retry_in_seconds=delay,
+                )
+                return True
+            await outbox.complete(row)
+            content_deletion_deliveries_total.labels(outcome="done").inc()
+            logger.info("content_deletion_delivered", deletion_id=row.id, tenant_id=row.tenant_id, asset_id=row.asset_id)
+            return True
+
+
+async def update_deletion_backlog_metrics() -> None:
+    async with SessionLocal() as session:
+        count, oldest = await SqlAlchemyDocumentDeletionRepository(session).backlog()
+    content_deletions_pending.set(count)
+    now = datetime.now(timezone.utc)
+    content_deletion_oldest_age_seconds.set(max(0.0, (now - oldest).total_seconds()) if oldest is not None else 0.0)
+
+
+async def run_deletion_pass(stop: asyncio.Event | None = None) -> None:
+    excluded_ids: set[str] = set()
+    processed = 0
+    while processed < settings.worker_scope_batch and not (stop and stop.is_set()):
+        claimed_ids: list[str] = []
+        try:
+            found = await _delete_one(excluded_ids, claimed_ids)
+        except Exception as exc:
+            excluded_ids.update(claimed_ids)
+            logger.error(
+                "content_deletion_pass_error",
+                deletion_id=claimed_ids[-1] if claimed_ids else None,
+                error_type=type(exc).__name__,
+            )
+            if not claimed_ids:
+                raise
+            continue
+        if not found:
+            break
+        # Done or deferred, a row isn't taken again in this pass.
+        excluded_ids.update(claimed_ids)
+        processed += 1
+    await update_deletion_backlog_metrics()
+
+
 async def _retry_one(excluded_ids: set[str], claimed_ids: list[str]) -> bool:
     async with SessionLocal() as session:
         async with ContentUnitOfWork(session) as uow:
@@ -382,11 +466,13 @@ async def _retry_one(excluded_ids: set[str], claimed_ids: list[str]) -> bool:
             )
             job.schedule_retry(delay_seconds=delay)
             content_retries_scheduled_total.inc()
-            await uow.jobs.save_job(job)
+            # The document before the job: staff queueing a new run hold the
+            # document's lock and would wait on a job queued here first.
             asset = await uow.assets.get_asset_by_id(job.asset_id)
             if asset is not None:
                 asset.update_ingestion_status(IngestionStatus.QUEUED)
                 await uow.assets.save_asset(asset)
+            await uow.jobs.save_job(job)
             logger.info(
                 "content_job_retry_scheduled",
                 job_id=job.id,
@@ -716,6 +802,15 @@ async def serve(*, registrations: bool = False) -> None:
                     "scope_assignments",
                     settings.worker_scope_interval_seconds,
                     run_scope_assignment_pass,
+                    stop,
+                    completed_at,
+                )
+            ),
+            asyncio.create_task(
+                _run_loop(
+                    "deletions",
+                    settings.worker_scope_interval_seconds,
+                    run_deletion_pass,
                     stop,
                     completed_at,
                 )

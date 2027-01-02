@@ -101,8 +101,36 @@ async def test_retries_of_one_document_are_limited_each_day(client, campus, monk
             second.status, second.is_retryable, second.attempt_count = "failed", True, second.max_attempts
     await failed_asset(asset_id)
 
+    offered = [client.get(f"/content/my-documents/{i}", headers=ada).json()["data"]["ingestion"] for i in (asset_id, other)]
+    assert [each["retry_available"] for each in offered] == [False, True]  # not offered once used up
     limited = retry(client, ada, asset_id)
 
     assert (limited.status_code, limited.json()["error"]["code"]) == (429, "RATE_LIMITED")
     assert 1 <= int(limited.headers["retry-after"]) <= 86_400
     assert retry(client, ada, other).status_code == 200  # each document's own
+
+
+@pytest.mark.asyncio
+async def test_a_revoked_document_is_not_processed_again(client, campus):  # noqa: F811
+    ada = campus["ada"]
+    asset_id = await scanned_and_failed(client, ada)
+    async with SessionLocal() as session:
+        async with session.begin():
+            model = (await session.execute(select(ContentAssetModel).where(ContentAssetModel.id == asset_id))).scalar_one()
+            model.status = "revoked"
+
+    assert retry(client, ada, asset_id).status_code == 404
+    assert await runs(asset_id) == [(1, "failed")]
+
+
+@pytest.mark.asyncio
+async def test_a_long_request_id_is_cut_to_fit(client, campus):  # noqa: F811
+    ada = campus["ada"]
+    asset_id = await scanned_and_failed(client, ada)
+
+    assert retry(client, {**ada, "X-Request-ID": "r" * 128}, asset_id).status_code == 200
+
+    model = ContentIngestionJobModel
+    async with SessionLocal() as session:
+        run = await session.execute(select(model.correlation_id).where(model.asset_id == asset_id, model.run_number == 2))
+    assert run.scalar_one() == "r" * 100

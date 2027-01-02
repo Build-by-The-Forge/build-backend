@@ -418,6 +418,22 @@ class ContentIngestionJob:
             )
         )
 
+    def cancel_for_deletion(self) -> bool:
+        """The document was deleted: an unfinished run ends and a failed one is
+        never retried, so no worker picks either up. False if nothing changed."""
+        if self.status == IngestionStatus.READY:
+            return False
+        if self.status == IngestionStatus.FAILED:
+            if not self.is_retryable:
+                return False
+            self.is_retryable = False
+            self.next_retry_at = None
+            self.touch()
+            return True
+        self.next_retry_at = None
+        self._record_failure("DOCUMENT_DELETED", "the document was deleted", False, {})
+        return True
+
     def schedule_retry(self, delay_seconds: int = 30) -> None:
         """failed -> queued for a new attempt. The previous task id is cleared,
         so nothing from the failed attempt can match the new one."""

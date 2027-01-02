@@ -31,7 +31,7 @@ from app.core.metrics import (
 )
 from app.domain.client_safe import ClientMessage, ClientSafeError
 from app.domain.content.asset import ContentAsset
-from app.domain.content.enums import IngestionStatus
+from app.domain.content.enums import AssetStatus, IngestionStatus
 from app.domain.content.gateway import (
     UNASSIGNED_SCOPE,
     AIServiceIngestionGateway,
@@ -151,7 +151,8 @@ ASSET_DISPATCH_REFUSALS = frozenset(
 
 
 def owned_asset(asset: ContentAsset | None, tenant_id: str, asset_id: str) -> ContentAsset:
-    if asset is None or asset.tenant_id is None or asset.tenant_id != tenant_id:
+    # A deleted document is gone: nothing queues it again.
+    if asset is None or asset.tenant_id is None or asset.tenant_id != tenant_id or asset.status is AssetStatus.DELETED:
         raise ClientSafeError("ContentAsset does not exist")
     return asset
 
@@ -163,7 +164,8 @@ class CreateIngestionJobHandler:
         self._bucket = bucket
 
     async def handle(self, cmd: CreateIngestionJobCommand) -> ContentIngestionJob:
-        asset = owned_asset(await self._uow.assets.get_asset_by_id(cmd.asset_id), cmd.tenant_id, cmd.asset_id)
+        # Locked: saving a copy read before a deletion would bring the document back.
+        asset = owned_asset(await self._uow.assets.lock_asset(cmd.asset_id), cmd.tenant_id, cmd.asset_id)
         await require_managed_storage(self._uow, asset, self._bucket)
         await require_scanned(self._uow, asset)
 
@@ -202,6 +204,8 @@ async def queue_accepted_upload(
     asset = await uow.assets.get_asset_by_id(asset_id)
     if asset is None or asset.ownership_class != "personal" or not asset.tenant_id or not asset.owner_user_id:
         return None
+    if asset.status in (AssetStatus.DELETED, AssetStatus.REVOKED):
+        return None  # removed while it was being scanned
     await uow.scope_assignments.enqueue(
         tenant_id=asset.tenant_id,
         asset_id=asset.id,
@@ -224,13 +228,14 @@ class RetryIngestionJobHandler:
 
         job.schedule_retry(delay_seconds=cmd.delay_seconds)
         job_events = job.pull_events()
-        saved_job = await self._uow.jobs.save_job(job)
 
+        # The document before the job, as in the worker's automatic retry.
         asset = await self._uow.assets.get_asset_by_id(job.asset_id)
         if asset is not None:
             asset.update_ingestion_status(IngestionStatus.QUEUED)
             await self._uow.assets.save_asset(asset)
             job_events.extend(asset.pull_events())
+        saved_job = await self._uow.jobs.save_job(job)
 
         if self._event_bus and job_events:
             self._event_bus.publish_all(job_events)
@@ -245,7 +250,7 @@ class ReprocessAssetHandler:
         self._bucket = bucket
 
     async def handle(self, cmd: ReprocessAssetCommand) -> ContentIngestionJob:
-        asset = owned_asset(await self._uow.assets.get_asset_by_id(cmd.asset_id), cmd.tenant_id, cmd.asset_id)
+        asset = owned_asset(await self._uow.assets.lock_asset(cmd.asset_id), cmd.tenant_id, cmd.asset_id)
         await require_managed_storage(self._uow, asset, self._bucket)
         await require_scanned(self._uow, asset)
 

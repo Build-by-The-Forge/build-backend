@@ -67,6 +67,9 @@ class InMemoryContentAssetRepo:
     async def get_asset_by_id(self, asset_id: str) -> ContentAsset | None:
         return self.assets.get(asset_id)
 
+    async def lock_asset(self, asset_id: str) -> ContentAsset | None:
+        return self.assets.get(asset_id)
+
     async def get_asset_by_hash(self, content_sha256: str, tenant_id: str | None = None) -> ContentAsset | None:
         clean = content_sha256.strip().lower()
         for a in self.assets.values():

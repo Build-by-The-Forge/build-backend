@@ -45,7 +45,7 @@ from app.domain.content.enums import AssetStatus, IngestionStatus
 from app.domain.content.job import ContentIngestionJob
 
 # Statuses no one may read through any route.
-UNREADABLE_STATUSES = frozenset({AssetStatus.REVOKED.value, "deleted"})
+UNREADABLE_STATUSES = frozenset({AssetStatus.REVOKED.value, AssetStatus.DELETED.value})
 # Scan outcomes that keep a published document off everyone else's reads.
 UNCLEAN_INGESTION = frozenset({"quarantined", "rejected"})
 

@@ -56,6 +56,8 @@ class AssetStatus(StrEnum):
     SUPERSEDED = "superseded"
     REVOKED = "revoked"
     DRAFT = "draft"
+    # Its owner deleted it. The row stays; nothing lists, opens or processes it.
+    DELETED = "deleted"
 
 
 class IngestionStatus(StrEnum):

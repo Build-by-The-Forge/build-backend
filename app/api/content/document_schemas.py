@@ -19,7 +19,7 @@ class Ingestion(BaseModel):
     failure_message: str | None = None
 
     @classmethod
-    def from_domain(cls, asset: ContentAsset, job: ContentIngestionJob | None) -> Ingestion:
+    def from_domain(cls, asset: ContentAsset, job: ContentIngestionJob | None, *, retries_left: bool = True) -> Ingestion:
         """``job`` is the document's latest run; only a failure needs it."""
         failed = asset.ingestion_status is IngestionStatus.FAILED
         if not failed or job is None or job.status is not IngestionStatus.FAILED:
@@ -30,7 +30,7 @@ class Ingestion(BaseModel):
         code = safe_error_code(job.error_code)
         return cls(
             status=IngestionStatus.FAILED.value,
-            retry_available=job.owner_may_retry,
+            retry_available=job.owner_may_retry and retries_left,
             failure_code=code,
             failure_message=public_failure_message(code),
         )
@@ -67,7 +67,7 @@ class Document(BaseModel):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
     @classmethod
-    def from_domain(cls, asset: ContentAsset, job: ContentIngestionJob | None = None) -> Document:
+    def from_domain(cls, asset: ContentAsset, job: ContentIngestionJob | None = None, *, retries_left: bool = True) -> Document:
         return cls(
             id=asset.id,
             source_id=asset.source_id,
@@ -75,7 +75,7 @@ class Document(BaseModel):
             mime_type=asset.mime_type,
             size_bytes=asset.file_size_bytes,
             content_sha256=asset.content_sha256,
-            ingestion=Ingestion.from_domain(asset, job),
+            ingestion=Ingestion.from_domain(asset, job, retries_left=retries_left),
             created_at=asset.created_at,
             updated_at=asset.updated_at,
         )

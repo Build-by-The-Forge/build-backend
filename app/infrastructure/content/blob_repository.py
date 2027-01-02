@@ -97,6 +97,33 @@ class SqlAlchemyBlobRepository:
         )
         return result.rowcount == 1
 
+    async def release(self, tenant_id: str, blob_id: str, *, until: datetime) -> None:
+        """A document stopped referencing the row. If none is left, it goes back
+        to pending with a claim to ``until``: the sweeper waits that long, and
+        an upload of the same bytes can still take it over."""
+        active = (
+            ContentBlobModel.id == blob_id,
+            ContentBlobModel.tenant_id == tenant_id,
+            ContentBlobModel.state == "active",
+        )
+        if (await self._session.execute(select(ContentBlobModel.id).where(*active).with_for_update())).first() is None:
+            return
+        # A second statement, as in mark_deleting: an upload that committed
+        # while this one waited for the lock is visible to it.
+        referenced = await self._session.scalar(
+            select(ContentAssetModel.id)
+            .where(ContentAssetModel.tenant_id == tenant_id, ContentAssetModel.blob_id == blob_id)
+            .limit(1)
+        )
+        if referenced is not None:
+            return
+        await self._session.execute(
+            update(ContentBlobModel)
+            .where(*active)
+            .values(state="pending", claimed_until=until, updated_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session=False)
+        )
+
     async def sweepable(self, *, now: datetime, limit: int) -> list[tuple[str, str]]:
         """(tenant_id, blob_id) of rows that may be swept: those left deleting,
         and those with no live claim, none with a document. A candidate only:

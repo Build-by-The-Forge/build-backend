@@ -80,6 +80,18 @@ class SqlAlchemyContentIngestionJobRepository(ContentIngestionJobRepository):
         model = res.scalar_one_or_none()
         return content_job_model_to_domain(model) if model else None
 
+    async def lock_jobs_for_asset(self, asset_id: str) -> list[ContentIngestionJob]:
+        # In id order, so two lockers of one document's jobs can't deadlock.
+        stmt = (
+            select(ContentIngestionJobModel)
+            .where(ContentIngestionJobModel.asset_id == asset_id)
+            .order_by(ContentIngestionJobModel.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        models = (await self._session.execute(stmt)).scalars().all()
+        return [content_job_model_to_domain(model) for model in models]
+
     async def count_reruns(self, asset_id: str, *, created_by: str, since: datetime) -> int:
         stmt = select(func.count()).where(
             ContentIngestionJobModel.asset_id == asset_id,

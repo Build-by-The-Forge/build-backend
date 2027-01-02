@@ -29,7 +29,7 @@ There are two tracks, and neither one's progress counts for the other:
 
 ### M3 position
 
-M3 is **not done**. The fixes merged so far closed security and lifecycle gaps early, ahead of their slices. M3-A, M3-B and M3-C have their gaps closed, and M3-E closed G-10 (#96) and G-39 (#97). **M3-D's foundation is merged** (the AI scope filter, the read policy, the provenance check, classification and scanning), but its student routes aren't: G-40 is the only M3-D gap closed, and G-01, G-02, G-07, G-11, G-12, G-13, G-23, G-25, G-30, G-32, G-38 and G-41 to G-43 are open. M3-F has its contract (#90) and no implementation. An approved design is permission to implement it in order, not evidence that any of its gaps are closed.
+M3 is **not done**. The fixes merged so far closed security and lifecycle gaps early, ahead of their slices. M3-A, M3-B and M3-C have their gaps closed, and M3-E closed G-10 (#96) and G-39 (#97). **M3-D's foundation is merged** (the AI scope filter, the read policy, the provenance check, classification and scanning), and a student can now upload, list, retry and delete their own documents. G-01, G-02, G-12, G-25, G-32, G-38 and G-40 are closed; G-07, G-11, G-13, G-23, G-30 and G-41 to G-43 are open (`contracts/mobile/gaps.yaml`). M3-F has its contract (#90) and no implementation. An approved design is permission to implement it in order, not evidence that any of its gaps are closed.
 
 | | Count | IDs |
 |---|---|---|

@@ -9,6 +9,7 @@ from app.application.content.asset_commands import (
     RevokeContentAssetCommand,
 )
 from app.domain.content.asset import ContentAsset
+from app.domain.content.enums import AssetStatus
 from app.events.event_bus import EventBus
 
 
@@ -18,8 +19,9 @@ class RevokeContentAssetHandler:
         self._event_bus = event_bus
 
     async def handle(self, cmd: RevokeContentAssetCommand) -> ContentAsset:
-        asset = await self._uow.assets.get_asset_by_id(cmd.asset_id)
-        if asset is None:
+        # Locked: saving a copy read before a deletion would bring the document back.
+        asset = await self._uow.assets.lock_asset(cmd.asset_id)
+        if asset is None or asset.status is AssetStatus.DELETED:
             raise ContentNotFoundError("asset not found")
         # Another tenant's asset is not found (it was a 403 that confirmed it
         # exists); platform assets are not revocable from a tenant (PR 3a).

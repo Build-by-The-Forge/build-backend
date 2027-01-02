@@ -621,6 +621,48 @@ class ContentClassificationRunModel(Base):
     )
 
 
+class ContentDeletionModel(Base):
+    """The document-deletion outbox (G-32): pending until the AI service
+    confirms the document's index is gone."""
+
+    __tablename__ = "content_deletions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    asset_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    requested_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), server_default=text("now()")
+    )
+    state: Mapped[str] = mapped_column(String(8), nullable=False, default="pending", server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), server_default=text("now()")
+    )
+    last_error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        # No ondelete: an unfinished deletion must never be lost with its document.
+        ForeignKeyConstraint(
+            ["tenant_id", "asset_id"],
+            ["content_assets.tenant_id", "content_assets.id"],
+            name="fk_content_deletions_asset",
+        ),
+        UniqueConstraint("tenant_id", "asset_id", name="uq_content_deletions_asset"),
+        CheckConstraint("state IN ('pending', 'done')", name="ck_content_deletions_state"),
+        CheckConstraint("(state = 'pending') = (completed_at IS NULL)", name="ck_content_deletions_completed"),
+        CheckConstraint("attempts >= 0", name="ck_content_deletions_attempts"),
+        Index(
+            "ix_content_deletions_due",
+            "next_attempt_at",
+            postgresql_where=text("state = 'pending'"),
+            sqlite_where=text("state = 'pending'"),
+        ),
+    )
+
+
 class ContentScopeAssignmentModel(Base):
     """The scope-assignment outbox: a document's scope at a version, pending
     until the AI service returns that version or a higher one."""
