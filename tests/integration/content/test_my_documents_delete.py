@@ -13,6 +13,7 @@ from app.application.content.job_handlers import CreateIngestionJobHandler, Repr
 from app.bootstrap.container import sqlalchemy_content_uow
 from app.db.session import SessionLocal
 from app.domain.client_safe import ClientSafeError
+from app.domain.content.enums import IngestionStatus
 from app.infrastructure.db.models.content import (
     ContentAssetModel,
     ContentBlobModel,
@@ -191,3 +192,28 @@ async def test_no_staff_action_brings_it_back(client, campus):  # noqa: F811
 
     gone = await asset_of(asset_id)
     assert (gone.status, gone.blob_id) == ("deleted", None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["revoked", "deleted"])
+async def test_a_copy_read_earlier_cant_write_a_removed_document_back(client, campus, ending):  # noqa: F811
+    ada = campus["ada"]
+    asset_id = uploaded(client, ada)
+    async with sqlalchemy_content_uow() as uow:
+        earlier = await uow.assets.get_asset_by_id(asset_id)  # as a dispatch holds it across the AI call
+    if ending == "deleted":
+        assert delete(client, ada, asset_id).status_code == 200
+    else:
+        command = RevokeContentAssetCommand(
+            asset_id=asset_id, reason="withdrawn", revoked_by=earlier.owner_user_id, tenant_id=earlier.tenant_id
+        )
+        async with sqlalchemy_content_uow() as uow:
+            await RevokeContentAssetHandler(uow).handle(command)
+
+    earlier.update_ingestion_status(IngestionStatus.QUEUED)
+    async with sqlalchemy_content_uow() as uow:
+        await uow.assets.save_asset(earlier)
+
+    gone = await asset_of(asset_id)
+    assert (gone.status, gone.ingestion_status) == (ending, "queued")
+    assert (gone.blob_id is None) == (ending == "deleted")

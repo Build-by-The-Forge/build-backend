@@ -30,7 +30,13 @@ class SqlAlchemyContentAssetRepository(ContentAssetRepository):
             model = content_asset_to_model(asset)
             self._session.add(model)
         else:
+            # Nothing returns a document to active. A caller holding a copy read
+            # before it was revoked or deleted (a dispatch, a callback) saves its
+            # own changes, not the old status or blob reference.
+            stored = (model.status, model.blob_id)
             model = content_asset_to_model(asset, model)
+            if stored[0] != AssetStatus.ACTIVE.value and asset.status is AssetStatus.ACTIVE:
+                model.status, model.blob_id = stored
 
         await self._session.flush()
         return content_asset_model_to_domain(model)
