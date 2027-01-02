@@ -10,16 +10,29 @@ from sqlalchemy import select
 
 import app.worker as worker
 from app.api.ai import pending_lowerings
-from app.application.content.student_documents import DocumentNotFoundError, StudentDocumentDeletionService
+from app.application.content.job_commands import ReprocessAssetCommand
+from app.application.content.job_handlers import ReprocessAssetHandler
+from app.application.content.student_documents import (
+    DocumentNotFoundError,
+    StudentDocumentDeletionService,
+    StudentDocumentRetryService,
+)
 from app.bootstrap.container import sqlalchemy_content_uow
 from app.db.session import SessionLocal
 from app.infrastructure.content.deletions import SqlAlchemyDocumentDeletionRepository
 from app.infrastructure.content.scope_gateway import HttpAssetDeletionGateway
-from app.infrastructure.db.models.content import ContentAssetModel, ContentBlobModel, ContentDeletionModel
+from app.infrastructure.db.models.content import (
+    ContentAssetModel,
+    ContentBlobModel,
+    ContentDeletionModel,
+    ContentIngestionJobModel,
+)
 from app.infrastructure.security.service_signature import ServiceKeys
 from tests.integration.content.test_classification import world
+from tests.integration.content.test_my_documents_failures import failed
 from tests.integration.content.test_student_upload import pdf, send, service
-from tests.integration.content.uploads import InMemoryStorage
+from tests.integration.content.uploads import BUCKET, InMemoryStorage
+from tests.scan_stand_in import scanner_accepts_new_documents
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -144,6 +157,47 @@ async def test_deleting_the_last_copy_while_the_same_bytes_arrive_keeps_them():
         async with SessionLocal() as session:
             asset = await session.get(ContentAssetModel, second.asset.id)
             blob = await session.get(ContentBlobModel, asset.blob_id)
-        # The surviving document's bytes are referenced and not being swept.
-        assert blob is not None and blob.state != "deleting"
+        # The surviving document's bytes are referenced: never left for the sweeper.
+        assert blob is not None and blob.state == "active"
         assert await storage.head(blob.object_key)
+
+
+async def scanned_document(monkeypatch) -> tuple[dict, str]:
+    scanner_accepts_new_documents(monkeypatch)
+    w = await world()
+    return w, (await send(service(InMemoryStorage()), w, pdf())).asset.id
+
+
+async def runs(asset_id: str) -> list[tuple[int, str]]:
+    model = ContentIngestionJobModel
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(model.run_number, model.status).where(model.asset_id == asset_id).order_by(model.run_number)
+        )
+        return [tuple(row) for row in result.all()]
+
+
+async def test_a_deletion_waits_for_a_staff_reprocess_and_ends_its_run(monkeypatch):
+    w, asset_id = await scanned_document(monkeypatch)
+
+    async with sqlalchemy_content_uow() as uow:
+        command = ReprocessAssetCommand(asset_id=asset_id, tenant_id=w["tenant"], created_by=w["student"])
+        await ReprocessAssetHandler(uow, bucket=BUCKET).handle(command)
+        deleting = asyncio.create_task(delete(w, asset_id))
+        done, _ = await asyncio.wait({deleting}, timeout=1)
+        assert not done  # it waits for the document's lock
+    await asyncio.wait_for(deleting, timeout=10)
+
+    async with SessionLocal() as session:
+        assert (await session.get(ContentAssetModel, asset_id)).status == "deleted"
+    assert await runs(asset_id) == [(1, "failed")]
+
+
+async def test_two_retries_at_once_start_one_run(monkeypatch):
+    w, asset_id = await scanned_document(monkeypatch)
+    await failed(asset_id, code="AI_TASK_TIMEOUT", retryable=True)
+    retries = StudentDocumentRetryService(uow_factory=sqlalchemy_content_uow, bucket=lambda: BUCKET, retries_per_day=lambda: 10)
+
+    await asyncio.gather(*(retries.retry(tenant_id=w["tenant"], user_id=w["student"], asset_id=asset_id) for _ in range(2)))
+
+    assert await runs(asset_id) == [(1, "failed"), (2, "queued")]
