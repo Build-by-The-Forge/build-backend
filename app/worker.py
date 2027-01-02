@@ -20,6 +20,7 @@ from app.application.assessment.attempt_handlers import finalize_attempt
 from app.application.content.job_handlers import (
     DispatchIngestionJobHandler,
     RecoverIngestionJobHandler,
+    queue_accepted_upload,
 )
 from app.core.config import settings
 from app.core.metrics import (
@@ -208,10 +209,14 @@ async def _scan_one(claimed_ids: list[str]) -> bool:
         )
         return True
     async with SessionLocal() as session:
-        async with session.begin():
-            recorded = await SqlAlchemyScanRepository(session).record_verdict(
+        async with ContentUnitOfWork(session) as uow:
+            await set_transaction_timeouts(session)
+            recorded = await uow.scans.record_verdict(
                 claim, accepted=verdict.clean, scanner=verdict.scanner, signature_version=verdict.signature_version
             )
+            if recorded and verdict.clean:
+                # Together with the verdict, or not at all: an accepted upload is never left unqueued.
+                await queue_accepted_upload(uow, claim.asset_id, bucket=settings.object_storage_bucket, event_bus=EventBus())
     outcome = ("accepted" if verdict.clean else "rejected") if recorded else "superseded"
     content_scans_total.labels(outcome=outcome).inc()
     # The signature name is for operators; the uploader is never told it.

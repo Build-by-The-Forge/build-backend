@@ -5,12 +5,12 @@ scan pass needs it."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 import app.worker as worker
 from app.db.session import SessionLocal
 from app.infrastructure.content.clamav import Verdict
-from app.infrastructure.db.models.content import ContentAssetModel, ContentScanModel
+from app.infrastructure.db.models.content import ContentAssetModel, ContentIngestionJobModel, ContentScanModel
 from tests.integration.content.test_classification import world
 from tests.integration.content.test_student_upload import pdf, send, service
 from tests.integration.content.uploads import InMemoryStorage
@@ -27,7 +27,7 @@ class Scanner:
         return Verdict(self.clean, None if self.clean else "Eicar-Test-Signature", "ClamAV 1.4.1", "27450")
 
 
-@pytest.mark.parametrize(("clean", "expected"), [(True, ("uploaded", "accepted")), (False, ("rejected", "rejected"))])
+@pytest.mark.parametrize(("clean", "expected"), [(True, ("queued", "accepted")), (False, ("rejected", "rejected"))])
 async def test_a_students_upload_reaches_a_scan_verdict(monkeypatch, clean, expected):
     w, storage, data, scanner = await world(), InMemoryStorage(), pdf(), Scanner(clean)
     monkeypatch.setattr(worker.settings, "object_storage_bucket", "build-documents")
@@ -48,6 +48,11 @@ async def test_a_students_upload_reaches_a_scan_verdict(monkeypatch, clean, expe
         verdict = await session.scalar(select(ContentScanModel.verdict).where(ContentScanModel.asset_id == asset_id))
     assert scanner.scanned == [data]
     assert (status, verdict) == expected
+    async with SessionLocal() as session:
+        jobs = await session.scalar(
+            select(func.count()).select_from(ContentIngestionJobModel).where(ContentIngestionJobModel.asset_id == asset_id)
+        )
+    assert jobs == (1 if clean else 0)
 
 
 async def test_a_deleted_document_is_skipped_rather_than_stalling_the_queue(monkeypatch):
