@@ -71,3 +71,34 @@ async def test_a_deleted_document_is_skipped_rather_than_stalling_the_queue(monk
     await worker.run_scan_pass()
 
     assert scanner.scanned == []
+
+
+async def test_a_verdict_that_cant_be_saved_is_tried_again_later(monkeypatch):
+    w, storage = await world(), InMemoryStorage()
+    monkeypatch.setattr(worker.settings, "object_storage_bucket", "build-documents")
+    asset_id = (await send(service(storage), w, pdf())).asset.id
+    async with SessionLocal() as session, session.begin():
+        await session.execute(
+            update(ContentScanModel)
+            .where(ContentScanModel.asset_id != asset_id, ContentScanModel.verdict == "pending")
+            .values(next_attempt_at=datetime.now(timezone.utc) + timedelta(days=1), lease_until=None)
+        )
+    monkeypatch.setattr(worker, "_scanner", lambda: Scanner(True))
+    monkeypatch.setattr(worker, "_scan_storage", lambda: storage)
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("queuing is broken")
+
+    monkeypatch.setattr(worker, "queue_accepted_upload", broken)
+
+    await worker.run_scan_pass()
+
+    async with SessionLocal() as session:
+        status = await session.scalar(select(ContentAssetModel.ingestion_status).where(ContentAssetModel.id == asset_id))
+        verdict, next_attempt = (
+            await session.execute(
+                select(ContentScanModel.verdict, ContentScanModel.next_attempt_at).where(ContentScanModel.asset_id == asset_id)
+            )
+        ).one()
+    assert (status, verdict) == ("quarantined", "pending")
+    assert next_attempt > datetime.now(timezone.utc)
