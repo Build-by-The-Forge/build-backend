@@ -97,10 +97,11 @@ class StudentDocumentDeletionService:
         await uow.deletions.withdraw_publications(asset.tenant_id, asset.id, ended_by=user_id)
         await uow.deletions.enqueue(tenant_id=asset.tenant_id, asset_id=asset.id, source_id=asset.source_id, requested_by=user_id)
 
-        await uow.quota.release(tenant_id=asset.tenant_id, owner_user_id=user_id, size_bytes=asset.file_size_bytes)
+        # The blob before the quota row: the order an upload locks them in.
         if blob_id is not None:
             until = datetime.now(timezone.utc) + timedelta(seconds=self._blob_grace_seconds())
             await uow.blobs.release(asset.tenant_id, blob_id, until=until)
+        await uow.quota.release(tenant_id=asset.tenant_id, owner_user_id=user_id, size_bytes=asset.file_size_bytes)
         return events
 
 
