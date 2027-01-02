@@ -73,3 +73,13 @@ class SqlAlchemyUploadQuota:
             .execution_options(synchronize_session=False)
         )
         return result.rowcount == 1
+
+    async def release(self, *, tenant_id: str, owner_user_id: str, size_bytes: int) -> None:
+        """Gives back a deleted document's bytes. The day's upload count stays:
+        deleting doesn't buy more uploads. Commits nothing."""
+        await self._session.execute(
+            update(Usage)
+            .where(Usage.tenant_id == tenant_id, Usage.owner_user_id == owner_user_id)
+            .values(stored_bytes=case((Usage.stored_bytes > size_bytes, Usage.stored_bytes - size_bytes), else_=0))
+            .execution_options(synchronize_session=False)
+        )

@@ -9,6 +9,7 @@ from app.infrastructure.content.asset_repositories import (
     SqlAlchemyContentAssetRepository,
 )
 from app.infrastructure.content.blob_repository import SqlAlchemyBlobRepository
+from app.infrastructure.content.deletions import SqlAlchemyDocumentDeletionRepository
 from app.infrastructure.content.job_repositories import (
     SqlAlchemyContentIngestionJobRepository,
     SqlAlchemyIngestionEventRepository,
@@ -31,6 +32,7 @@ class ContentUnitOfWork(UnitOfWork):
         self.scope_assignments = SqlAlchemyScopeAssignmentRepository(session)
         self.blobs = SqlAlchemyBlobRepository(session)
         self.quota = SqlAlchemyUploadQuota(session)
+        self.deletions = SqlAlchemyDocumentDeletionRepository(session)
 
 
 @asynccontextmanager
