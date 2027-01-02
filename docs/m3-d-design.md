@@ -347,8 +347,8 @@ The reviewer confirms the choice.
 The contract's promise: once this succeeds, the document can't be listed, opened, retrieved or newly cited, and its derived data leaves active retrieval.
 
 1. **In one transaction:** status becomes `deleted`, any publication is withdrawn, and a row goes into a new `content_deletions` outbox. Listing and opening stop at this commit.
-2. A worker calls a new signed AI route, `DELETE` chunks for the (tenant, asset), retried durably.
-3. **Late chunks:** a job in flight can write chunks after the delete. A callback for a deleted asset is discarded and queues the AI delete again, and the outbox row isn't finished until the job is terminal and a delete has succeeded after that. The existing ingestion fence is the mechanism to reuse.
+2. A worker calls a signed AI route, `POST /v1/ingest/asset-deletions`, for the (tenant, asset), retried durably.
+3. **Late chunks:** a job in flight could write chunks after the delete, so the AI delete raises the asset's ingestion fence to a value no attempt reaches, in the same transaction that removes the chunks. A write already running holds the fence's lock and is removed with the rest; any later write is refused. The outbox row is finished as soon as the AI service confirms, without waiting for the job. In the deleting transaction the backend also ends the document's runs and lowers its scope to `unknown`, so it is in `denied_assets` until the AI service acknowledges that.
 4. When a blob has no asset left, the sweeper removes its object after the grace period. The check and delete run under a lock against a concurrent upload of the same bytes, which is tested as a race.
 
 **Limit, stated plainly:** between steps 1 and 2 the chunks still exist. Before M4, the `personal` exclusion keeps them out of retrieval. After M4, the allow-list does. Neither depends on the delete having finished.
