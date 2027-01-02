@@ -201,6 +201,22 @@ class ContentAsset:
             )
         )
 
+    def delete(self) -> None:
+        """Its owner deleted it (G-32). The reference to the stored bytes is
+        released here; the sweeper removes the object once nothing else uses it."""
+        if self.status == AssetStatus.DELETED:
+            return
+
+        self.status = AssetStatus.DELETED
+        self.blob_id = None
+        self.touch()
+        self._events.append(
+            DomainEvent(
+                event_type="content.document.deleted",
+                payload={"tenant_id": self.tenant_id, "asset_id": self.id, "source_id": self.source_id},
+            )
+        )
+
     def update_ingestion_status(
         self,
         ingestion_status: IngestionStatus | str,
