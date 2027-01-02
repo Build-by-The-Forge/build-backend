@@ -20,6 +20,7 @@ EXPECTED_LOOPS = {
     "recoverer",
     "scans",
     "scope_assignments",
+    "deletions",
     "attempt_finalizer",
 }
 

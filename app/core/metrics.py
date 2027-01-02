@@ -118,6 +118,22 @@ content_scope_deliveries_total = Counter(
     ["outcome"],
     registry=registry,
 )
+content_deletion_deliveries_total = Counter(
+    "build_backend_content_deletion_deliveries_total",
+    "Document-deletion delivery attempts, by outcome",
+    ["outcome"],
+    registry=registry,
+)
+content_deletions_pending = Gauge(
+    "build_backend_content_deletions_pending",
+    "Deleted documents whose index the AI service has not yet confirmed removed",
+    registry=registry,
+)
+content_deletion_oldest_age_seconds = Gauge(
+    "build_backend_content_deletion_oldest_age_seconds",
+    "Age of the oldest unconfirmed document deletion",
+    registry=registry,
+)
 content_oldest_due_job_age_seconds = Gauge(
     "build_backend_content_oldest_due_job_age_seconds",
     "Age of the oldest queued ingestion job eligible for dispatch",

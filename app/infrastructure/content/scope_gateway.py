@@ -1,4 +1,5 @@
-"""Signed delivery of scope assignments to the AI service (M3-D PR 5).
+"""Signed delivery of scope assignments to the AI service (M3-D PR 5), and of
+document deletions (G-32).
 
 POST /v1/ingest/scope-assignments with a system context for the document's
 tenant. The AI service applies an assignment only if its version is higher
@@ -19,6 +20,7 @@ from app.infrastructure.security.service_context import ServiceContext
 from app.infrastructure.security.service_signature import Direction, ServiceKeys, sign_request
 
 PATH = "/v1/ingest/scope-assignments"
+DELETION_PATH = "/v1/ingest/asset-deletions"
 
 
 class ScopeDeliveryError(Exception):
@@ -51,8 +53,18 @@ class HttpScopeAssignmentGateway:
 
     async def assign(self, *, tenant_id: str, asset_id: str, scope: str, version: int, correlation_id: str) -> int:
         """The version the AI service holds after this assignment."""
-        body = json.dumps({"asset_id": asset_id, "scope": scope, "version": version}).encode()
-        url = httpx.URL(f"{self._base_url}{PATH}")
+        data = await self._post(PATH, {"asset_id": asset_id, "scope": scope, "version": version}, tenant_id, correlation_id)
+        stored_version = data.get("version")
+        if data.get("asset_id") != asset_id or isinstance(stored_version, bool) or not isinstance(stored_version, int):
+            raise ScopeDeliveryError("AI_SERVICE_BAD_RESPONSE")
+        if stored_version < version:
+            # It holds an older version than the one just sent: not delivered.
+            raise ScopeDeliveryError("AI_SERVICE_STALE_VERSION")
+        return stored_version
+
+    async def _post(self, path: str, payload: dict, tenant_id: str, correlation_id: str) -> dict:
+        body = json.dumps(payload).encode()
+        url = httpx.URL(f"{self._base_url}{path}")
         headers = sign_request(
             direction=Direction.BACKEND_TO_AI,
             keys=self._keys(),
@@ -79,12 +91,16 @@ class HttpScopeAssignmentGateway:
             raise ScopeDeliveryError(f"AI_SERVICE_HTTP_{response.status_code}")
         try:
             data = response.json()
-            stored_asset, stored_version = data["asset_id"], data["version"]
-        except (ValueError, KeyError, TypeError) as exc:
+        except ValueError as exc:
             raise ScopeDeliveryError("AI_SERVICE_BAD_RESPONSE") from exc
-        if stored_asset != asset_id or isinstance(stored_version, bool) or not isinstance(stored_version, int):
+        if not isinstance(data, dict):
             raise ScopeDeliveryError("AI_SERVICE_BAD_RESPONSE")
-        if stored_version < version:
-            # It holds an older version than the one just sent: not delivered.
-            raise ScopeDeliveryError("AI_SERVICE_STALE_VERSION")
-        return stored_version
+        return data
+
+
+class HttpAssetDeletionGateway(HttpScopeAssignmentGateway):
+    async def delete(self, *, tenant_id: str, asset_id: str, correlation_id: str) -> None:
+        """Returns once the AI service confirms the document's index is gone."""
+        data = await self._post(DELETION_PATH, {"asset_id": asset_id}, tenant_id, correlation_id)
+        if data.get("asset_id") != asset_id:
+            raise ScopeDeliveryError("AI_SERVICE_BAD_RESPONSE")
