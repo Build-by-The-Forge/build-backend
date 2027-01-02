@@ -666,7 +666,10 @@ async def test_duplicate_active_jobs_stop_the_migration_and_change_nothing():
     # 0029 can't hold what only 0030 allows (two owners of the same bytes, or a
     # deleted document's hash): its unique constraint would refuse them, so a
     # downgrade over them fails. Those rows come only from the tests above.
-    await _run("DELETE FROM content_assets WHERE ownership_class = 'personal' OR status = 'deleted'")
+    gone = "ownership_class = 'personal' OR status = 'deleted'"
+    for table in ("content_scope_assignments", "content_deletions"):  # deleted documents keep rows here
+        await _run(f"DELETE FROM {table} WHERE asset_id IN (SELECT id FROM content_assets WHERE {gone})")
+    await _run(f"DELETE FROM content_assets WHERE {gone}")
     # A downgrade drops owner_user_id, so a private source couldn't pass
     # ck_content_sources_owner on the way back up.
     await _run("DELETE FROM content_sources WHERE visibility = 'private'")

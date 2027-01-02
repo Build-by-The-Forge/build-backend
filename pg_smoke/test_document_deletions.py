@@ -139,7 +139,7 @@ async def test_deleting_the_last_copy_while_the_same_bytes_arrive_keeps_them():
         body = pdf()
         first = (await send(service(storage), w, body)).asset.id
 
-        _, second = await asyncio.gather(delete(w, first), send(service(storage), w, body, user="staff"))
+        _, second = await asyncio.gather(delete(w, first), send(service(storage), w, body, user="operator"))
 
         async with SessionLocal() as session:
             asset = await session.get(ContentAssetModel, second.asset.id)
