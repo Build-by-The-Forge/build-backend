@@ -75,10 +75,16 @@ class SqlAlchemyScopeAssignmentRepository:
         row = (await self._session.execute(statement)).one_or_none()
         return None if row is None else (row.scope, int(row.version))
 
-    async def enqueue(self, *, tenant_id: str, asset_id: str, scope: str, reason: str, decided_by: str) -> ScopeAssignment:
+    async def enqueue(
+        self, *, tenant_id: str, asset_id: str, scope: str, reason: str, decided_by: str, new_document: bool = False
+    ) -> ScopeAssignment:
         """Queue the document's next version, in the transaction that records
         the decision. The document's row is locked first, so two decisions
-        on one document take consecutive versions, never the same one."""
+        on one document take consecutive versions, never the same one.
+
+        ``new_document``: the first decision for a document no one could
+        retrieve yet. It takes nothing away, so it isn't a lowering: every
+        retrieving call would otherwise carry each new upload as denied."""
         if scope not in SCOPES:
             raise ValueError(f"unknown scope {scope!r}")
         await self._session.execute(
@@ -99,7 +105,7 @@ class SqlAlchemyScopeAssignmentRepository:
             asset_id=asset_id,
             scope=scope,
             version=(current or 0) + 1,
-            lowers=scope != INSTITUTIONAL,
+            lowers=scope != INSTITUTIONAL and not (new_document and current is None),
             reason=reason,
             decided_by=decided_by,
             state="pending",
