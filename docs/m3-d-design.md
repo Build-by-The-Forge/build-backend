@@ -355,7 +355,7 @@ The contract's promise: once this succeeds, the document can't be listed, opened
 
 **Past chat answers (ruling 9):** deleting a document can't erase text already copied into a conversation. M3-D provides, and M3-F defines what to do with it:
 
-- **M3-D:** an outbox event, `content.document.deleted`, carrying the tenant, the asset and source IDs, and nothing of the content. From that commit, the document can't be retrieved, newly cited or opened.
+- **M3-D:** an outbox record of the deletion, its `content_deletions` row, carrying the tenant, the asset and source IDs, and nothing of the content. It is written with the deletion and kept after the AI service confirms. The `content.document.deleted` event is the in-process notice of the same thing, and isn't durable by itself. From that commit, the document can't be retrieved, newly cited or opened.
 - **M3-F must define, before integrating with documents:**
   - Existing citations to a deleted document stop opening it.
   - Stored excerpts and cached retrieved passages are removed or redacted.

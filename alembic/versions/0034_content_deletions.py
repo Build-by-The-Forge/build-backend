@@ -27,6 +27,7 @@ def upgrade() -> None:
         sa.Column("id", sa.String(36), primary_key=True),
         sa.Column("tenant_id", sa.String(36), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
         sa.Column("asset_id", sa.String(36), nullable=False),
+        sa.Column("source_id", sa.String(36), nullable=False),
         sa.Column("requested_by", sa.String(36), sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
         sa.Column("state", sa.String(8), nullable=False, server_default="pending"),

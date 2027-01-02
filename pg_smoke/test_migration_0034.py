@@ -9,12 +9,14 @@ from pg_smoke.test_migration_0030 import REFUSED, _run, _world
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-_INSERT = "INSERT INTO content_deletions (id, tenant_id, asset_id, requested_by) VALUES (:id, :tenant, :asset, :by)"
+_INSERT = (
+    "INSERT INTO content_deletions (id, tenant_id, asset_id, source_id, requested_by) VALUES (:id, :tenant, :asset, :source, :by)"
+)
 
 
 async def _deletion(w, **changes: str) -> str:
     row = str(uuid4())
-    await _run(_INSERT, id=row, **{"tenant": w["tenant"], "asset": w["asset"], "by": w["user"], **changes})
+    await _run(_INSERT, id=row, **{"tenant": w["tenant"], "asset": w["asset"], "source": w["source"], "by": w["user"], **changes})
     return row
 
 

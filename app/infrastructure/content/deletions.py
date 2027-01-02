@@ -1,7 +1,8 @@
 """What deleting a document writes beside the document itself (G-32): its
 publication ends, and a ``content_deletions`` row asks the AI service to
 remove the index. The row is written in the deleting transaction and stays
-pending until the AI service confirms."""
+pending until the AI service confirms. It is kept: it's the durable record of
+the deletion (tenant, asset, source), with nothing of the content."""
 
 from __future__ import annotations
 
@@ -39,13 +40,14 @@ class SqlAlchemyDocumentDeletionRepository:
             .execution_options(synchronize_session=False)
         )
 
-    async def enqueue(self, *, tenant_id: str, asset_id: str, requested_by: str) -> None:
+    async def enqueue(self, *, tenant_id: str, asset_id: str, source_id: str, requested_by: str) -> None:
         now = datetime.now(timezone.utc)
         self._session.add(
             ContentDeletionModel(
                 id=str(uuid4()),
                 tenant_id=tenant_id,
                 asset_id=asset_id,
+                source_id=source_id,
                 requested_by=requested_by,
                 created_at=now,
                 state="pending",

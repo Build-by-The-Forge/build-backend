@@ -95,7 +95,7 @@ class StudentDocumentDeletionService:
             tenant_id=asset.tenant_id, asset_id=asset.id, scope="unknown", reason="deleted by owner", decided_by=user_id
         )
         await uow.deletions.withdraw_publications(asset.tenant_id, asset.id, ended_by=user_id)
-        await uow.deletions.enqueue(tenant_id=asset.tenant_id, asset_id=asset.id, requested_by=user_id)
+        await uow.deletions.enqueue(tenant_id=asset.tenant_id, asset_id=asset.id, source_id=asset.source_id, requested_by=user_id)
 
         await uow.quota.release(tenant_id=asset.tenant_id, owner_user_id=user_id, size_bytes=asset.file_size_bytes)
         if blob_id is not None:

@@ -90,7 +90,7 @@ async def test_one_transaction_releases_everything_it_held(client, campus):  # n
     )[:1]
     assert (latest.scope, latest.lowers, latest.state) == ("unknown", True, "pending")
     (queued,) = await many(ContentDeletionModel, ContentDeletionModel.asset_id == asset_id)
-    assert (queued.state, queued.attempts) == ("pending", 0)
+    assert (queued.state, queued.attempts, queued.source_id) == ("pending", 0, asset.source_id)
 
 
 @pytest.mark.asyncio
