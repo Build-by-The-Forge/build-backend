@@ -466,11 +466,13 @@ async def _retry_one(excluded_ids: set[str], claimed_ids: list[str]) -> bool:
             )
             job.schedule_retry(delay_seconds=delay)
             content_retries_scheduled_total.inc()
-            await uow.jobs.save_job(job)
+            # The document before the job: staff queueing a new run hold the
+            # document's lock and would wait on a job queued here first.
             asset = await uow.assets.get_asset_by_id(job.asset_id)
             if asset is not None:
                 asset.update_ingestion_status(IngestionStatus.QUEUED)
                 await uow.assets.save_asset(asset)
+            await uow.jobs.save_job(job)
             logger.info(
                 "content_job_retry_scheduled",
                 job_id=job.id,

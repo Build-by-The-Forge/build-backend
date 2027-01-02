@@ -228,13 +228,14 @@ class RetryIngestionJobHandler:
 
         job.schedule_retry(delay_seconds=cmd.delay_seconds)
         job_events = job.pull_events()
-        saved_job = await self._uow.jobs.save_job(job)
 
+        # The document before the job, as in the worker's automatic retry.
         asset = await self._uow.assets.get_asset_by_id(job.asset_id)
         if asset is not None:
             asset.update_ingestion_status(IngestionStatus.QUEUED)
             await self._uow.assets.save_asset(asset)
             job_events.extend(asset.pull_events())
+        saved_job = await self._uow.jobs.save_job(job)
 
         if self._event_bus and job_events:
             self._event_bus.publish_all(job_events)
