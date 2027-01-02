@@ -26,6 +26,10 @@ class ContentAssetRepository(Protocol):
     async def get_asset_by_id(self, asset_id: str) -> ContentAsset | None:
         raise NotImplementedError
 
+    async def lock_asset(self, asset_id: str) -> ContentAsset | None:
+        """Load the document and lock its row until the unit of work ends."""
+        raise NotImplementedError
+
     async def get_assets_by_ids(self, asset_ids: set[str]) -> list[ContentAsset]:
         raise NotImplementedError
 

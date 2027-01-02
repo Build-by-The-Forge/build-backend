@@ -151,6 +151,8 @@ class Settings(BaseSettings):
     # Student uploads (M3-D ruling 6): starting values, per student and tenant.
     content_student_uploads_per_day: int = Field(default=50, ge=1, le=1000)
     content_student_stored_bytes: int = Field(default=500 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024 * 1024)
+    # Per document: each retry costs another AI run.
+    content_document_retries_per_day: int = Field(default=10, ge=1, le=100)
     # How long an upload holds its claim on a blob before the sweeper may take it.
     content_blob_claim_seconds: int = Field(default=3600, ge=60, le=86400)
     # Malware scanning (M3-D PR 6): the clamd the worker streams documents to.

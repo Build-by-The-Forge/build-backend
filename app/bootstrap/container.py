@@ -13,6 +13,7 @@ from app.application.content.asset_service import ContentAssetService
 from app.application.content.job_service import ContentIngestionJobService
 from app.application.content.read_policy import ContentReadService
 from app.application.content.source_service import ContentSourceService
+from app.application.content.student_documents import StudentDocumentRetryService
 from app.application.content.student_upload import StudentDocumentUploadService
 from app.application.content.upload import ContentAssetUploadService
 from app.application.curriculum.benchmark_service import (
@@ -265,6 +266,15 @@ def build_container() -> Container:
             uploads_per_day=lambda: settings.content_student_uploads_per_day,
             stored_bytes_limit=lambda: settings.content_student_stored_bytes,
             claim_seconds=lambda: settings.content_blob_claim_seconds,
+            event_bus=event_bus,
+        ),
+    )
+    container.register(
+        StudentDocumentRetryService,
+        StudentDocumentRetryService(
+            uow_factory=sqlalchemy_content_uow,
+            bucket=lambda: settings.object_storage_bucket,
+            retries_per_day=lambda: settings.content_document_retries_per_day,
             event_bus=event_bus,
         ),
     )

@@ -72,6 +72,18 @@ class SqlAlchemyContentAssetRepository(ContentAssetRepository):
         model = res.scalar_one_or_none()
         return content_asset_model_to_domain(model) if model else None
 
+    async def lock_asset(self, asset_id: str) -> ContentAsset | None:
+        # SELECT ... FOR UPDATE on PostgreSQL; SQLite ignores the lock. A copy
+        # already loaded is refreshed: it may predate the lock.
+        stmt = (
+            select(ContentAssetModel)
+            .where(ContentAssetModel.id == asset_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        return content_asset_model_to_domain(model) if model else None
+
     async def get_assets_by_ids(self, asset_ids: set[str]) -> list[ContentAsset]:
         if not asset_ids:
             return []

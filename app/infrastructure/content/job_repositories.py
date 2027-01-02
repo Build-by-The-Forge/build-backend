@@ -80,6 +80,15 @@ class SqlAlchemyContentIngestionJobRepository(ContentIngestionJobRepository):
         model = res.scalar_one_or_none()
         return content_job_model_to_domain(model) if model else None
 
+    async def count_reruns(self, asset_id: str, *, created_by: str, since: datetime) -> int:
+        stmt = select(func.count()).where(
+            ContentIngestionJobModel.asset_id == asset_id,
+            ContentIngestionJobModel.run_number > 1,
+            ContentIngestionJobModel.created_by == created_by,
+            ContentIngestionJobModel.created_at >= since,
+        )
+        return int((await self._session.execute(stmt)).scalar_one())
+
     async def list_jobs_for_asset(self, asset_id: str, limit: int = 50, offset: int = 0) -> tuple[list[ContentIngestionJob], int]:
         base = select(ContentIngestionJobModel).where(ContentIngestionJobModel.asset_id == asset_id)
         count_stmt = select(func.count()).select_from(base.subquery())

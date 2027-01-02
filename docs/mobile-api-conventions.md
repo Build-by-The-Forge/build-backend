@@ -196,7 +196,7 @@ The UI shows only what the backend reports (PRD §92–§96, §294, §295):
 | Processing | `processing`, `extracted`, `chunked`, `indexed` |
 | Ready | `ready`, and only then. A later-stage status such as `indexed` doesn't count |
 | Failed | `failed` and not retryable |
-| Retry available | `failed` and retryable, and a student action exists for it (see gap G-12) |
+| Retry available | `failed` with `retry_available` true: `POST /content/my-documents/{id}/retry`. A failure the backend will retry by itself reads as `queued` |
 
 Polling is bounded and backs off (PRD §96). No percentage is shown, since the backend doesn't report one.
 
