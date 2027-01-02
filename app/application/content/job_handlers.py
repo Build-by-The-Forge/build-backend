@@ -193,6 +193,27 @@ class CreateIngestionJobHandler:
         return saved_job
 
 
+async def queue_accepted_upload(
+    uow: ContentUnitOfWorkPort, asset_id: str, *, bucket: str, event_bus: EventBus | None = None
+) -> ContentIngestionJob | None:
+    """A student's document is processed as soon as its scan accepts it (G-38),
+    in the verdict's own transaction, with the scope its dispatch states. None
+    for any other document: staff queue theirs."""
+    asset = await uow.assets.get_asset_by_id(asset_id)
+    if asset is None or asset.ownership_class != "personal" or not asset.tenant_id or not asset.owner_user_id:
+        return None
+    await uow.scope_assignments.enqueue(
+        tenant_id=asset.tenant_id,
+        asset_id=asset.id,
+        scope="personal",
+        reason="student upload",
+        decided_by=asset.owner_user_id,
+        new_document=True,
+    )
+    command = CreateIngestionJobCommand(asset_id=asset.id, tenant_id=asset.tenant_id, created_by=asset.owner_user_id)
+    return await CreateIngestionJobHandler(uow, event_bus, bucket=bucket).handle(command)
+
+
 class RetryIngestionJobHandler:
     def __init__(self, uow: ContentUnitOfWorkPort, event_bus: EventBus | None = None) -> None:
         self._uow = uow

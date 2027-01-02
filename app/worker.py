@@ -20,6 +20,7 @@ from app.application.assessment.attempt_handlers import finalize_attempt
 from app.application.content.job_handlers import (
     DispatchIngestionJobHandler,
     RecoverIngestionJobHandler,
+    queue_accepted_upload,
 )
 from app.core.config import settings
 from app.core.metrics import (
@@ -169,6 +170,24 @@ def _managed_key(claim: ScanClaim) -> str | None:
     return managed_storage_key(claim.asset, settings.object_storage_bucket, claim.blob)
 
 
+async def _defer_scan(claim: ScanClaim, code: str) -> None:
+    """No verdict was saved: the document stays quarantined, and each attempt
+    waits longer, so one that keeps failing doesn't come back ahead of the rest."""
+    delay = retry_delay_seconds(claim.attempts, settings.worker_retry_base_seconds, settings.worker_retry_cap_seconds)
+    async with SessionLocal() as session:
+        async with session.begin():
+            await SqlAlchemyScanRepository(session).defer(claim, delay)
+    content_scans_total.labels(outcome="deferred").inc()
+    logger.warning(
+        "content_scan_deferred",
+        asset_id=claim.asset_id,
+        tenant_id=claim.tenant_id,
+        attempt=claim.attempts,
+        error_code=code,
+        retry_in_seconds=delay,
+    )
+
+
 async def _scan_one(claimed_ids: list[str]) -> bool:
     """Scan one pending document (M3-D ruling 7). The claim takes a fence and a
     lease and is committed before the scan runs, so no transaction is held
@@ -193,25 +212,22 @@ async def _scan_one(claimed_ids: list[str]) -> bool:
         verdict = await scanner.scan(data)
     except Exception as exc:
         code = exc.code if isinstance(exc, ScannerUnavailable) else getattr(exc, "error_code", type(exc).__name__)
-        delay = retry_delay_seconds(claim.attempts, settings.worker_retry_base_seconds, settings.worker_retry_cap_seconds)
-        async with SessionLocal() as session:
-            async with session.begin():
-                await SqlAlchemyScanRepository(session).defer(claim, delay)
-        content_scans_total.labels(outcome="deferred").inc()
-        logger.warning(
-            "content_scan_deferred",
-            asset_id=claim.asset_id,
-            tenant_id=claim.tenant_id,
-            attempt=claim.attempts,
-            error_code=code,
-            retry_in_seconds=delay,
-        )
+        await _defer_scan(claim, code)
         return True
-    async with SessionLocal() as session:
-        async with session.begin():
-            recorded = await SqlAlchemyScanRepository(session).record_verdict(
-                claim, accepted=verdict.clean, scanner=verdict.scanner, signature_version=verdict.signature_version
-            )
+    try:
+        async with SessionLocal() as session:
+            async with ContentUnitOfWork(session) as uow:
+                await set_transaction_timeouts(session)
+                recorded = await uow.scans.record_verdict(
+                    claim, accepted=verdict.clean, scanner=verdict.scanner, signature_version=verdict.signature_version
+                )
+                if recorded and verdict.clean:
+                    # Together with the verdict, or not at all: an accepted upload is never left unqueued.
+                    await queue_accepted_upload(uow, claim.asset_id, bucket=settings.object_storage_bucket, event_bus=EventBus())
+    except Exception as exc:
+        # Neither the verdict nor the job was saved: tried again, later each time.
+        await _defer_scan(claim, type(exc).__name__)
+        return True
     outcome = ("accepted" if verdict.clean else "rejected") if recorded else "superseded"
     content_scans_total.labels(outcome=outcome).inc()
     # The signature name is for operators; the uploader is never told it.

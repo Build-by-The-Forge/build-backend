@@ -89,11 +89,6 @@ implementation_gaps:
   summary: The OCR evaluation documents have no rights record, and stay out of shared retrieval
   closes_in: Before they enter shared retrieval
   evidence: Reviewer decision at 976c88a.
-- id: G-38
-  severity: High
-  summary: Upload creates no job, so durable queuing doesn't exist yet
-  closes_in: M3-D
-  evidence: An accepted scan queues no ingestion job, so a student's document stops at uploaded.
 - id: G-41
   severity: Medium
   summary: Students can't describe their documents with the shelf form
@@ -187,3 +182,6 @@ closed:
 - id: G-25
   summary: Tenant-wide duplicate detection would disclose another student's upload
   proof: tests/integration/content/test_my_documents_api.py::test_nobody_else_reaches_it_and_the_same_file_tells_them_nothing
+- id: G-38
+  summary: Upload creates no job, so durable queuing doesn't exist yet
+  proof: boundary/test_student_document_boundary.py::test_m3d_a_students_upload_becomes_ready_and_stays_private
