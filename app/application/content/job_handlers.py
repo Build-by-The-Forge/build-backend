@@ -204,8 +204,8 @@ async def queue_accepted_upload(
     asset = await uow.assets.get_asset_by_id(asset_id)
     if asset is None or asset.ownership_class != "personal" or not asset.tenant_id or not asset.owner_user_id:
         return None
-    if asset.status is AssetStatus.DELETED:
-        return None  # deleted while it was being scanned
+    if asset.status in (AssetStatus.DELETED, AssetStatus.REVOKED):
+        return None  # removed while it was being scanned
     await uow.scope_assignments.enqueue(
         tenant_id=asset.tenant_id,
         asset_id=asset.id,

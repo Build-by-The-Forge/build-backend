@@ -12,8 +12,9 @@ from datetime import datetime, time, timedelta, timezone
 from app.application.common.uow import ContentUnitOfWorkFactory, ContentUnitOfWorkPort
 from app.application.content.job_commands import ReprocessAssetCommand
 from app.application.content.job_handlers import ReprocessAssetHandler
+from app.application.content.read_policy import UNREADABLE_STATUSES
 from app.domain.content.asset import ContentAsset
-from app.domain.content.enums import AssetStatus, IngestionStatus
+from app.domain.content.enums import IngestionStatus
 from app.domain.content.job import ContentIngestionJob
 from app.events.base import DomainEvent
 from app.events.event_bus import EventBus
@@ -37,7 +38,7 @@ async def lock_own_document(uow: ContentUnitOfWorkPort, tenant_id: str, user_id:
     asset = await uow.assets.lock_asset(asset_id)
     if asset is None or (asset.tenant_id, asset.ownership_class, asset.owner_user_id) != (tenant_id, "personal", user_id):
         raise DocumentNotFoundError
-    if asset.status is AssetStatus.DELETED:
+    if asset.status.value in UNREADABLE_STATUSES:  # revoked or deleted
         raise DocumentNotFoundError
     return asset
 
