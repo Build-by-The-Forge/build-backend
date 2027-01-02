@@ -33,6 +33,7 @@ from app.application.content.upload import (
 )
 from app.domain.content.asset import ContentAsset
 from app.domain.content.blob import ContentBlob
+from app.domain.content.enums import AssetStatus
 from app.domain.content.storage import (
     ObjectNotFoundError,
     ObjectStorage,
@@ -51,6 +52,10 @@ class UploadQuotaExceededError(UploadError):
 
     status_code = 429
     code = "QUOTA_EXCEEDED"
+
+
+def _key_of_a_deleted_document() -> IdempotencyKeyReusedError:
+    return IdempotencyKeyReusedError("this Idempotency-Key was used for a document that has since been deleted")
 
 
 def _quota_exceeded() -> UploadQuotaExceededError:
@@ -202,6 +207,8 @@ class StudentDocumentUploadService:
             winner = await uow.assets.get_asset_by_id(asset_id)
             own = None if winner is not None else await uow.assets.get_personal_asset_by_hash(body.sha256, tenant_id, user_id)
         if winner is not None:
+            if winner.status is AssetStatus.DELETED:
+                raise _key_of_a_deleted_document()
             if winner.content_sha256 == body.sha256:
                 return UploadResult(winner, created=False)
             raise IdempotencyKeyReusedError("this Idempotency-Key was already used for different content")
@@ -212,6 +219,9 @@ class StudentDocumentUploadService:
     async def _replay(self, existing: ContentAsset, blob: ContentBlob | None, body: UploadedBody) -> UploadResult:
         if existing.content_sha256 != body.sha256:
             raise IdempotencyKeyReusedError("this Idempotency-Key was already used for different content")
+        if existing.status is AssetStatus.DELETED:
+            # A replay must not bring a deleted document back, or answer with it.
+            raise _key_of_a_deleted_document()
         if blob is None:
             return UploadResult(existing, created=False)
         storage = self._storage()

@@ -23,6 +23,10 @@ class ContentIngestionJobRepository(Protocol):
     async def get_latest_job_for_asset(self, asset_id: str) -> ContentIngestionJob | None:
         raise NotImplementedError
 
+    async def lock_jobs_for_asset(self, asset_id: str) -> list[ContentIngestionJob]:
+        """Every run of the document, their rows locked until the unit of work ends."""
+        raise NotImplementedError
+
     async def count_reruns(self, asset_id: str, *, created_by: str, since: datetime) -> int:
         """The runs after the first that this user started for the document."""
         raise NotImplementedError
